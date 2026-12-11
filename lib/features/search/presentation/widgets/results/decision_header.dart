@@ -93,8 +93,12 @@ class DecisionHeader extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(l10n.decisionConfidentLead,
-                      style: AppText.title(context)),
+                  Row(children: [
+                    Icon(Icons.verified_rounded, color: theme.colorScheme.primary, size: 20),
+                    const SizedBox(width: Spacing.md),
+                    Expanded(child: Text(l10n.decisionConfidentLead,
+                        style: AppText.title(context))),
+                  ]),
                   const SizedBox(height: 2),
                   // Explainable in ONE sentence — which is the whole
                   // reason the gates are gates and not a blended score.

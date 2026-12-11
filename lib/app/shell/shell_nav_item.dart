@@ -53,6 +53,8 @@ class ShellBounceIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final glyph = Icon(icon, size: iconSize, color: color);
+    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) return glyph;
     final scaleAnim = TweenSequence<double>([
       TweenSequenceItem(
         tween: Tween(begin: 1.0, end: 1.25)
@@ -79,7 +81,7 @@ class ShellBounceIcon extends StatelessWidget {
           child: child,
         );
       },
-      child: Icon(icon, size: iconSize, color: color),
+      child: glyph,
     );
   }
 }

@@ -51,8 +51,11 @@ class RecordingMetricGrid extends StatelessWidget {
     final score = r?.liveDrivingScore;
 
     Widget row(List<Widget> cells) {
+      // In portrait, let each tile size itself in a single pass. Avoid
+      // measuring the live dashboard twice on every telemetry update.
+      if (!expand && cells.length == 1) return cells.single;
       final content = Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: expand ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
         children: [
           for (var i = 0; i < cells.length; i++) ...[
             if (i > 0) const SizedBox(width: 8),
@@ -60,12 +63,7 @@ class RecordingMetricGrid extends StatelessWidget {
           ],
         ],
       );
-      // IntrinsicHeight keeps the two cells of a row the same height in
-      // the content-sized (portrait) layout; a single-cell row needs no
-      // equalising (and the consumption card's LayoutBuilder cannot
-      // answer an intrinsic-height probe).
-      if (expand) return Expanded(child: content);
-      return cells.length > 1 ? IntrinsicHeight(child: content) : cells.single;
+      return expand ? Expanded(child: content) : content;
     }
 
     final rows = <Widget>[
@@ -125,7 +123,7 @@ class RecordingMetricGrid extends StatelessWidget {
     return Column(
       key: const Key('recordingMetricGrid'),
       mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: expand ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
       children: rows,
     );
   }
@@ -159,7 +157,7 @@ class RecordingMetricTile extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 18, color: scheme.onSurfaceVariant),
+              Icon(icon, size: 18, color: scheme.primary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -174,13 +172,14 @@ class RecordingMetricTile extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: Text(
                 value,
                 style: theme.textTheme.titleLarge?.copyWith(
+                  letterSpacing: -0.5,
                   fontWeight: FontWeight.w700,
                   color: scheme.onSurface,
                   fontFeatures: const [FontFeature.tabularFigures()],
