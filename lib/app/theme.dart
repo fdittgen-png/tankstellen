@@ -77,7 +77,7 @@ class AppTheme {
         thickness: 1,
       ),
       bottomSheetTheme: theme.bottomSheetTheme.copyWith(
-        shape: RoundedRectangleBorder(
+        shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.radiusXxl)),
         ),
         backgroundColor: cs.surface,
