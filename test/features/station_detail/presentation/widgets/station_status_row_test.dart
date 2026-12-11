@@ -78,6 +78,14 @@ void main() {
       );
     }
 
+    testWidgets('published instant takes precedence over a fresh-looking label', (tester) async {
+      await pumpRow(tester, station: _station().copyWith(
+        priceUpdatedAt: _now.subtract(const Duration(days: 12)),
+      ));
+      expect(find.text('Fresh price'), findsNothing);
+      expect(find.byIcon(Icons.history_toggle_off), findsOneWidget);
+    });
+
     testWidgets('#4092 availability and price freshness are TWO facts, '
         'never one phrase', (tester) async {
       await pumpRow(tester, station: _station(isOpen: true));

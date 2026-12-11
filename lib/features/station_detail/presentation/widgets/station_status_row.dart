@@ -73,8 +73,14 @@ class StationStatusRow extends ConsumerWidget {
     };
 
     final statusSemantic = l10n.stationOpenStateSemantic('${station.isOpen}');
+    // Prefer the provider instant over a lossy day/month display string.
+    final timestamp = station.priceUpdatedAt?.toLocal();
+    final display = timestamp == null
+        ? station.updatedAt ?? ''
+        : '${MaterialLocalizations.of(context).formatMediumDate(timestamp)} '
+          '${TimeOfDay.fromDateTime(timestamp).format(context)}';
     final band = priceFreshness(
-      station.updatedAt,
+      timestamp?.toIso8601String() ?? station.updatedAt,
       now: ref.watch(appClockProvider).now(),
     );
     final bandWord = priceFreshnessWord(band, l10n);
@@ -140,10 +146,10 @@ class StationStatusRow extends ConsumerWidget {
                 child: Tooltip(
                   message: l10n.priceFreshnessTooltip(
                     bandWord,
-                    l10n.stationUpdatedLabel(station.updatedAt ?? ''),
+                    l10n.stationUpdatedLabel(display),
                   ),
                   child: Semantics(
-                    label: '${l10n.priceFreshnessLabel}: $bandWord',
+                    label: ['${l10n.priceFreshnessLabel}: $bandWord', if (display.isNotEmpty) display].join(', '),
                     child: ExcludeSemantics(
                       child: Row(
                         children: [

@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/domain/search_params.dart';
 import '../../../core/domain/station.dart';
+import '../../../core/domain/station_amenity.dart';
 import '../../../core/error/exceptions.dart';
 import '../../../core/utils/geo_utils.dart';
 import '../../../core/utils/json_extensions.dart';
@@ -216,7 +217,16 @@ class UkStationService with StationServiceHelpers implements StationService {
 
         final prices = m.getMap('prices') ?? <String, dynamic>{};
 
+        final stamp = DateTime.tryParse(m['priceUpdatedAt'].toString());
+        final facilities = m['amenities'];
         stations.add(Station(
+          priceUpdatedAt: stamp,
+          updatedAt: stamp?.toIso8601String(),
+          amenities: {
+            if (facilities is List)
+              for (final code in facilities.whereType<String>())
+                if (_amenities[code.trim().toUpperCase()] case final value?) value,
+          },
           id: stationId,
           name: m['site_name']?.toString() ??
               m['name']?.toString() ??
@@ -256,11 +266,24 @@ class UkStationService with StationServiceHelpers implements StationService {
   @visibleForTesting
   static double? parsePenceForTest(dynamic value) => _parsePence(value);
 
+  static const _amenities = {
+    'CAR_WASH': StationAmenity.carWash,
+    'SHOP': StationAmenity.shop,
+    'TOILETS': StationAmenity.toilet,
+    'ATM': StationAmenity.atm,
+    'AIR_PUMP': StationAmenity.airPump,
+    'EV_CHARGING': StationAmenity.ev,
+    'WIFI': StationAmenity.wifi,
+    'RESTAURANT': StationAmenity.restaurant,
+  };
+
   static double? _parsePence(dynamic value) {
     if (value == null) return null;
     final price = double.tryParse(value.toString());
-    if (price == null) return null;
-    return price > 10 ? price / 100 : price;
+    if (price == null || !price.isFinite || price <= 0) return null;
+    const maxPoundQuote = 10;
+    const pencePerPound = 100;
+    return price > maxPoundQuote ? price / pencePerPound : price;
   }
 
   // #2264 — route the unsupported endpoints through the shared helpers

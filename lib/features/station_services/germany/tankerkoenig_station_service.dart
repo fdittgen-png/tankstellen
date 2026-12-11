@@ -51,6 +51,22 @@ class TankerkoenigStationService with StationServiceHelpers implements StationSe
           batchSize: ApiConstants.maxPriceQueryIds,
         );
 
+  // list.php returns a single "price" for a grade-specific query.
+  // Never guess a grade on type=all or replace an explicit false sentinel.
+  static Map<String, dynamic> _normalizePrices(Map<String, dynamic> row,
+      {String? requested}) {
+    const grades = {'e5', 'e10', 'diesel'};
+    final result = Map<String, dynamic>.of(row);
+    for (final grade in grades) {
+      final raw = row.containsKey(grade)
+          ? row[grade]
+          : grade == requested ? row['price'] : null;
+      final price = double.tryParse(raw.toString().replaceAll(',', '.'));
+      result[grade] = price != null && price.isFinite && price > 0 ? price : null;
+    }
+    return result;
+  }
+
   @override
   Future<ServiceResult<List<Station>>> searchStations(
     SearchParams params, {
@@ -82,15 +98,14 @@ class TankerkoenigStationService with StationServiceHelpers implements StationSe
       // uses, is not worth it here: isolate spawn + result
       // serialisation would cost more than parsing ~100 small JSON
       // objects on the UI isolate.)
-      final stations = stationsJson.map((j) {
-        final map = Map<String, dynamic>.from(j as Map);
-        // #753 — scope ids with the `de-` country prefix so a German
-        // UUID can never collide with another country's numeric id
-        // (FR `12345`, AT `12345`, ES `IDEESS`, IT registry id). The
-        // prefix is stripped before any call back out to Tankerkönig.
-        map['id'] = _withCountryPrefix(map['id'] as String);
-        return Station.fromJson(map);
-      }).toList();
+      final stations = <Station>[];
+      for (final row in stationsJson.whereType<Map<String, dynamic>>()) {
+        final id = row['id'];
+        if (id is! String || id.trim().isEmpty) continue;
+        final map = _normalizePrices(row, requested: params.fuelType.apiValue);
+        map['id'] = _withCountryPrefix(id);
+        stations.add(Station.fromJson(map));
+      }
 
       return ServiceResult(
         data: stations,
@@ -121,7 +136,7 @@ class TankerkoenigStationService with StationServiceHelpers implements StationSe
       _checkOk(response.data);
 
       final stationJson = response.data['station'] as Map<String, dynamic>;
-      final parsed = Station.fromJson(stationJson);
+      final parsed = Station.fromJson(_normalizePrices(stationJson));
       // Re-apply the `de-` prefix so the Station emitted from detail
       // matches the prefixed shape used everywhere else (search results,
       // favorites, widget rows). Without this, legacy favorites would
@@ -202,7 +217,7 @@ class TankerkoenigStationService with StationServiceHelpers implements StationSe
     try {
       final raw = await _priceFetcher.fetchBatch(ids: ids);
       final prices = raw.map(
-        (id, data) => MapEntry(id, StationPrices.fromJson(data)),
+        (id, data) => MapEntry(id, StationPrices.fromJson(_normalizePrices(data))),
       );
 
       return ServiceResult(

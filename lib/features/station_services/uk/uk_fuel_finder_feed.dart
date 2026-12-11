@@ -228,8 +228,11 @@ class UkFuelFinderFeed {
   @visibleForTesting
   static List<Map<String, dynamic>> mergeToCmaRecords(
     List<Map<String, dynamic>> info,
-    List<Map<String, dynamic>> prices,
-  ) {
+    List<Map<String, dynamic>> prices, {
+    DateTime? now,
+  }) {
+    final asOf = now ?? DateTime.now();
+    final timestamps = <String, Map<String, DateTime>>{};
     final byId = <String, Map<String, dynamic>>{};
 
     for (final row in info) {
@@ -250,6 +253,7 @@ class UkFuelFinderFeed {
           'longitude': location['longitude'],
         },
         'prices': <String, dynamic>{},
+        if (row['amenities'] is List) 'amenities': row['amenities'],
         // Carried verbatim for a future structured mapping (schema not yet
         // confirmable without a live registered sample — see class docs).
         if (row['opening_times'] is Map) 'opening_times': row['opening_times'],
@@ -269,12 +273,30 @@ class UkFuelFinderFeed {
       for (final entry in entries) {
         if (entry is! Map) continue;
         final grade = cmaGradeFor(entry['fuel_type']?.toString());
-        final price = entry['price'];
-        if (grade == null || price is! num) continue;
+        final price = double.tryParse(entry['price'].toString().trim());
+        if (grade == null || price == null || !price.isFinite || price <= 0) continue;
+        final stamp = DateTime.tryParse(
+            entry['price_change_effective_timestamp'].toString());
+        // A zone-less time is a UK wall clock, not the phone's timezone.
+        final effective = stamp != null && stamp.isUtc ? stamp : null;
+        if (effective != null && effective.isAfter(asOf)) continue;
+        final times = timestamps.putIfAbsent(id, () => {});
+        final prior = times[grade];
+        if (prior != null && (effective == null || effective.isBefore(prior))) continue;
         target[grade] = price;
+        if (effective != null) times[grade] = effective;
       }
     }
 
+    // The station model has one stamp. Use the oldest active grade and
+    // withhold freshness entirely if even one grade lacks a trusted time.
+    for (final entry in timestamps.entries) {
+      final record = byId[entry.key]!;
+      final times = entry.value;
+      if (times.isEmpty || times.length != (record['prices'] as Map).length) continue;
+      record['priceUpdatedAt'] = times.values
+          .reduce((a, b) => a.isBefore(b) ? a : b).toIso8601String();
+    }
     return byId.values.toList();
   }
 
