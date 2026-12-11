@@ -3,8 +3,7 @@
 
 import 'package:flutter/material.dart';
 
-import '../theme/app_radius.dart';
-import '../theme/spacing.dart';
+import 'surface_card.dart';
 
 /// The **primary** surface level of the visual grammar (#3948, Epic #3947):
 /// the ONE thing a screen is about — the tank level, the tank report, a
@@ -24,51 +23,25 @@ import '../theme/spacing.dart';
 /// so neither card casts a shadow — the outline is what makes the primary
 /// card the figure and the panel the ground.
 ///
-/// Geometry: outer margin [Spacing.surfaceMargin] (12 / 8), inner padding
-/// [Spacing.cardPadding] (16), corner [AppRadius.lg]. Pass
+/// Geometry: outer margin `Spacing.surfaceMargin` (12 / 8), inner padding
+/// `Spacing.cardPadding` (16), corner `AppRadius.lg`. Pass
 /// `padding: EdgeInsets.zero` for a full-bleed body (a list, a table) and
 /// let the body own its own padding.
 ///
 /// [onTap] wraps the body in an [InkWell] sharing the card's radius, so a
 /// tappable primary card ripples inside its own corners.
-class PrimaryCard extends StatelessWidget {
+class PrimaryCard extends SurfaceCard {
   const PrimaryCard({
     super.key,
-    required this.child,
-    this.onTap,
-    this.padding = Spacing.cardPadding,
-    this.margin = Spacing.surfaceMargin,
+    required super.child,
+    super.onTap,
+    super.padding,
+    super.margin,
   });
 
-  /// The card body.
-  final Widget child;
-
-  /// Tap handler — when non-null the body sits inside an [InkWell].
-  final VoidCallback? onTap;
-
-  /// Inner padding, default [Spacing.cardPadding].
-  final EdgeInsetsGeometry padding;
-
-  /// Outer margin, default [Spacing.surfaceMargin].
-  final EdgeInsetsGeometry margin;
+  @override
+  Color fill(ColorScheme colors) => colors.surfaceContainerLow;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final body = Padding(padding: padding, child: child);
-    return Card(
-      margin: margin,
-      elevation: 0,
-      clipBehavior: Clip.antiAlias,
-      color: scheme.surfaceContainerLow,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.lg,
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
-      child: onTap == null
-          ? body
-          : InkWell(onTap: onTap, borderRadius: AppRadius.lg, child: body),
-    );
-  }
+  BorderSide edge(ColorScheme colors) => BorderSide(color: colors.outlineVariant);
 }
