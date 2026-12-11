@@ -16,13 +16,13 @@ import '../core/theme/shell_metrics.dart';
 /// green-tinted off-white (see [AppTheme.light]'s `blendLevel`) so the
 /// app feels calm and low-contrast while staying legible.
 const FlexSchemeColor _forestGreen = FlexSchemeColor(
-  primary: Color(0xFF2E7D32),
-  primaryContainer: Color(0xFFB4D6B6),
-  secondary: Color(0xFF4E6B52),
-  secondaryContainer: Color(0xFFD6E4D7),
-  tertiary: Color(0xFF3C6E63),
-  tertiaryContainer: Color(0xFFCFE3DC),
-  appBarColor: Color(0xFFD6E4D7),
+  primary: Color(0xFF006B50),
+  primaryContainer: Color(0xFFAAF4D5),
+  secondary: Color(0xFF385F61),
+  secondaryContainer: Color(0xFFD2EAE8),
+  tertiary: Color(0xFF845310),
+  tertiaryContainer: Color(0xFFFFDEB1),
+  appBarColor: Color(0xFFD2EAE8),
   error: Color(0xFFB3261E),
 );
 
@@ -58,10 +58,63 @@ class AppTheme {
   /// Elevation stays per-theme (#2488) because `SectionCard` reads it.
   static ThemeData _polish(ThemeData theme) {
     final cs = theme.colorScheme;
+    final type = theme.textTheme;
+    final heading = type.titleLarge?.copyWith(
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.45,
+    );
     return theme.copyWith(
+      textTheme: type.copyWith(
+        titleLarge: heading,
+        titleMedium: type.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+        headlineSmall: type.headlineSmall?.copyWith(
+          letterSpacing: -0.6,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      dividerTheme: theme.dividerTheme.copyWith(
+        color: cs.outlineVariant.withValues(alpha: 0.6),
+        thickness: 1,
+      ),
+      bottomSheetTheme: theme.bottomSheetTheme.copyWith(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.radiusXxl)),
+        ),
+        backgroundColor: cs.surface,
+        surfaceTintColor: Colors.transparent,
+      ),
+      listTileTheme: theme.listTileTheme.copyWith(
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.lg),
+        selectedTileColor: cs.primaryContainer,
+        selectedColor: cs.onPrimaryContainer,
+        iconColor: cs.onSurfaceVariant,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: theme.filledButtonTheme.style?.copyWith(
+          minimumSize: const WidgetStatePropertyAll(Size(64, kMinInteractiveDimension)),
+          shape: const WidgetStatePropertyAll(StadiumBorder()),
+        ),
+      ),
+      inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+        filled: true,
+        fillColor: cs.surfaceContainerLow,
+        enabledBorder: OutlineInputBorder(
+          borderRadius: AppRadius.xl,
+          borderSide: BorderSide(color: cs.outlineVariant),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: AppRadius.xl,
+          borderSide: BorderSide(color: cs.primary, width: 2),
+        ),
+      ),
       // #4082 — one toolbar height for the whole app; SliverAppBars set it
       // explicitly since they do not read the theme's.
-      appBarTheme: theme.appBarTheme.copyWith(toolbarHeight: kAppToolbarHeight),
+      appBarTheme: theme.appBarTheme.copyWith(
+        toolbarHeight: kAppToolbarHeight,
+        titleTextStyle: heading?.copyWith(color: theme.appBarTheme.foregroundColor ?? cs.onSurface),
+        elevation: 0,
+        scrolledUnderElevation: 1,
+      ),
       snackBarTheme: theme.snackBarTheme.copyWith(
         behavior: SnackBarBehavior.floating,
       ),
@@ -109,8 +162,8 @@ class AppTheme {
         useMaterial3Typography: true,
         useM2StyleDividerInM3: true,
         inputDecoratorBorderType: FlexInputBorderType.outline,
-        inputDecoratorRadius: 12.0,
-        cardRadius: 12.0,
+        inputDecoratorRadius: AppRadius.radiusXl,
+        cardRadius: AppRadius.radiusXl,
         filledButtonRadius: 12.0,
         outlinedButtonRadius: 12.0,
         // #2494 — every Material Chip shares the canonical pill corner
@@ -147,8 +200,8 @@ class AppTheme {
         useMaterial3Typography: true,
         useM2StyleDividerInM3: true,
         inputDecoratorBorderType: FlexInputBorderType.outline,
-        inputDecoratorRadius: 12.0,
-        cardRadius: 12.0,
+        inputDecoratorRadius: AppRadius.radiusXl,
+        cardRadius: AppRadius.radiusXl,
         filledButtonRadius: 12.0,
         outlinedButtonRadius: 12.0,
         // #2494 — shared canonical chip corner (AppRadius.xl = 16).
@@ -215,8 +268,8 @@ class AppTheme {
         useMaterial3Typography: true,
         useM2StyleDividerInM3: true,
         inputDecoratorBorderType: FlexInputBorderType.outline,
-        inputDecoratorRadius: 12.0,
-        cardRadius: 12.0,
+        inputDecoratorRadius: AppRadius.radiusXl,
+        cardRadius: AppRadius.radiusXl,
         filledButtonRadius: 12.0,
         outlinedButtonRadius: 12.0,
         // #2494 — shared canonical chip corner (AppRadius.xl = 16).

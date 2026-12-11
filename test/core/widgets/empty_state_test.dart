@@ -8,6 +8,22 @@ import 'package:tankstellen/core/widgets/empty_state.dart';
 import '../../helpers/pump_app.dart';
 
 void main() {
+  testWidgets('short panes keep actions reachable at large text sizes', (tester) async {
+    var pressed = false;
+    await pumpApp(tester, Center(child: SizedBox(
+      width: 280, height: 160,
+      child: MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+        child: EmptyState(icon: Icons.search, title: 'Find a station',
+          topBiased: true, actionLabel: 'Search', onAction: () => pressed = true),
+      ),
+    )));
+    await tester.ensureVisible(find.text('Search'));
+    await tester.tap(find.text('Search'));
+    expect(pressed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   group('EmptyState', () {
     testWidgets('renders icon and title', (tester) async {
       await pumpApp(
