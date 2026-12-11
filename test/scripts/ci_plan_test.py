@@ -15,7 +15,7 @@ import unittest.mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/ci'))
 from plan import build, changed_paths, load
-from run_shard import run
+from run_shard import GATES, partition, run
 from branch_guard import validate
 
 
@@ -148,6 +148,20 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(p['source'], q['source'])
         self.assertNotEqual(p['base'], q['base'])
         self.assertNotEqual(p['tests'], q['tests'])
+
+    def test_gate_delegation_keeps_coverage_docs_and_full_runs(self):
+        dedicated = [prefix + 'case_test.dart' for prefix in GATES]
+        shard = {'plain': dedicated + ['test/features/action_test.dart'],
+                 'coverage': ['test/lint/measured_test.dart']}
+        plan = {'shards': [shard], 'event': 'pull_request', 'docs': False}
+        work, delegated = partition(plan, 0, True)
+        self.assertEqual(list(delegated), dedicated)
+        self.assertEqual(work['plain'], ['test/features/action_test.dart'])
+        self.assertEqual(work['coverage'], shard['coverage'])
+        self.assertEqual(partition(plan, 0, False), (shard, {}))
+        self.assertEqual(partition(dict(plan, docs=True), 0, True), (shard, {}))
+        for event in ('push', 'schedule', 'workflow_dispatch'):
+            self.assertEqual(partition(dict(plan, event=event), 0, True), (shard, {}))
 
     def test_runner_preserves_failed_exit_and_rejects_incomplete_success(self):
         exe = Path('fake-flutter').resolve()

@@ -38,6 +38,7 @@ jobs:
         fetch-depth: 0
         persist-credentials: false
     - uses: ./.github/actions/flutter-setup
+      if: github.event_name == 'pull_request'
       with:
         resolve: 'false'
         cache-pub: 'false'
@@ -67,7 +68,7 @@ jobs:
       if: needs.changes.outputs.docs != 'true'
     - uses: ./.github/actions/flutter-setup
       if: needs.changes.outputs.docs != 'true'
-    - run: flutter analyze
+    - run: flutter analyze --no-pub
       if: needs.changes.outputs.docs != 'true'
     - name: Check feature-module boundaries
       run: bash scripts/check_module_boundaries.sh
@@ -116,7 +117,7 @@ jobs:
           exit 1
         fi
     - name: Run l10n + lint test buckets
-      run: flutter test test/l10n/ test/lint/ --exclude-tags=network
+      run: flutter test test/l10n/ test/lint/ --exclude-tags=network --no-pub
     timeout-minutes: 15
   test:
     needs:
@@ -133,19 +134,25 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        fetch-depth: 0
         persist-credentials: false
     - uses: actions/download-artifact@v8
       with:
         name: ci-plan-attempt-${{ github.run_attempt }}
         path: ci-plan
     - name: Verify candidate and same-attempt plan
-      run: python3 scripts/ci/plan.py verify
+      id: allocation
+      env:
+        SHARD: ${{ matrix.shard }}
+      run: |
+        python3 scripts/ci/plan.py verify
+        work=$(python3 scripts/ci/run_shard.py --shard "$SHARD" --deduplicate-gates --inspect)
+        echo "work=$work" >> "$GITHUB_OUTPUT"
     - uses: ./.github/actions/flutter-setup
+      if: steps.allocation.outputs.work != 'false'
     - name: Run planned shard (plain + measured files once)
       env:
         SHARD: ${{ matrix.shard }}
-      run: python3 scripts/ci/run_shard.py --shard "$SHARD"
+      run: python3 scripts/ci/run_shard.py --shard "$SHARD" --deduplicate-gates
     - uses: actions/upload-artifact@v7
       if: always()
       with:
@@ -222,7 +229,6 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        fetch-depth: 0
         persist-credentials: false
     - uses: actions/download-artifact@v8
       continue-on-error: ${{ env.COVERAGE_POLICY_ENFORCE != 'true' }}
@@ -298,7 +304,7 @@ jobs:
         persist-credentials: false
     - uses: ./.github/actions/flutter-setup
     - name: Run end-to-end integration journeys
-      run: flutter test test/integration/
+      run: flutter test test/integration/ --no-pub
     timeout-minutes: 15
   security-scan:
     needs:
