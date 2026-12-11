@@ -159,7 +159,7 @@ mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
   /// #4550 — the start/stop snapshot on a live link; no-op when off.
   Future<void> _fullDiagSnapshot(String phase) async {
     final diag = _fullDiag;
-    if (diag == null || !_service.isConnected || _protocolWorkInFlight) return;
+    if (diag == null || diag.liveOnly || !_service.isConnected || _protocolWorkInFlight) return;
     await _quietWindow(
         () => diag.snapshot(phase, _service.sendCommand, now: _now));
   }
@@ -264,6 +264,7 @@ mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
     if (_linkQuietWindow) return; // see the getter
 
     if (_dropDetector.registerTransportError(error)) {
+      _fullDiag?.mark('transport-drop');
       _droppedSession.handleDrop();
     }
   }
@@ -339,6 +340,7 @@ mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
           ? 'engine off (${power.detail}) — waiting, not recovering'
           : 'silent failure (${power.detail})',
     );
+    _fullDiag?.mark('silent-drop');
     _droppedSession.handleDrop(
       reason: engineOff
           ? TripDropReason.engineOff

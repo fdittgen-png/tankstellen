@@ -19,30 +19,35 @@ export '../domain/diagnostics/diagnostic_report.dart';
 
 part 'obd2_full_diagnostic_provider.g.dart';
 
-/// #4548 (Epic #4547) — the opt-in "Full diagnostic recording" switch.
-///
-/// When on, every OBD2 trip additionally writes a raw per-command trace
-/// (every request + reply at its own millisecond timestamp), polls the
-/// car's health PIDs and trouble codes continuously (#4549) and takes a
-/// start/stop identity snapshot (#4550). Read once per trip by the
-/// recording pipeline. Off by default — it costs adapter bandwidth and
-/// storage, and exists to analyse a car fault.
+/// Preserve both explicit legacy choices. A missing setting enables the
+/// local driving trace without the identity scan or blocking snapshots.
+enum DiagnosticMode {
+  off(false),
+  live(null),
+  full(true);
+
+  const DiagnosticMode(this.stored);
+  final bool? stored;
+
+  static DiagnosticMode decode(Object? value) => switch (value) {
+    true => full,
+    null => live,
+    _ => off,
+  };
+}
+
 @riverpod
 class Obd2FullDiagnosticRecording extends _$Obd2FullDiagnosticRecording {
   @override
-  bool build() {
-    final storage = ref.watch(storageRepositoryProvider);
-    return storage.getSetting(
-            StorageKeys.obd2FullDiagnosticRecordingEnabled) as bool? ??
-        false;
-  }
+  DiagnosticMode build() => DiagnosticMode.decode(
+    ref.watch(storageRepositoryProvider)
+        .getSetting(StorageKeys.obd2FullDiagnosticRecordingEnabled),
+  );
 
-  /// Persist [value] and update the state.
-  Future<void> set(bool value) async {
-    await ref
-        .read(storageRepositoryProvider)
-        .putSetting(StorageKeys.obd2FullDiagnosticRecordingEnabled, value);
-    state = value;
+  Future<void> set(DiagnosticMode mode) async {
+    await ref.read(storageRepositoryProvider)
+        .putSetting(StorageKeys.obd2FullDiagnosticRecordingEnabled, mode.stored);
+    if (ref.mounted) state = mode;
   }
 }
 

@@ -10,37 +10,13 @@ part of 'obd2_full_diagnostic_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// #4548 (Epic #4547) — the opt-in "Full diagnostic recording" switch.
-///
-/// When on, every OBD2 trip additionally writes a raw per-command trace
-/// (every request + reply at its own millisecond timestamp), polls the
-/// car's health PIDs and trouble codes continuously (#4549) and takes a
-/// start/stop identity snapshot (#4550). Read once per trip by the
-/// recording pipeline. Off by default — it costs adapter bandwidth and
-/// storage, and exists to analyse a car fault.
 
 @ProviderFor(Obd2FullDiagnosticRecording)
 final obd2FullDiagnosticRecordingProvider =
     Obd2FullDiagnosticRecordingProvider._();
 
-/// #4548 (Epic #4547) — the opt-in "Full diagnostic recording" switch.
-///
-/// When on, every OBD2 trip additionally writes a raw per-command trace
-/// (every request + reply at its own millisecond timestamp), polls the
-/// car's health PIDs and trouble codes continuously (#4549) and takes a
-/// start/stop identity snapshot (#4550). Read once per trip by the
-/// recording pipeline. Off by default — it costs adapter bandwidth and
-/// storage, and exists to analyse a car fault.
 final class Obd2FullDiagnosticRecordingProvider
-    extends $NotifierProvider<Obd2FullDiagnosticRecording, bool> {
-  /// #4548 (Epic #4547) — the opt-in "Full diagnostic recording" switch.
-  ///
-  /// When on, every OBD2 trip additionally writes a raw per-command trace
-  /// (every request + reply at its own millisecond timestamp), polls the
-  /// car's health PIDs and trouble codes continuously (#4549) and takes a
-  /// start/stop identity snapshot (#4550). Read once per trip by the
-  /// recording pipeline. Off by default — it costs adapter bandwidth and
-  /// storage, and exists to analyse a car fault.
+    extends $NotifierProvider<Obd2FullDiagnosticRecording, DiagnosticMode> {
   Obd2FullDiagnosticRecordingProvider._()
     : super(
         from: null,
@@ -60,37 +36,28 @@ final class Obd2FullDiagnosticRecordingProvider
   Obd2FullDiagnosticRecording create() => Obd2FullDiagnosticRecording();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(bool value) {
+  Override overrideWithValue(DiagnosticMode value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<bool>(value),
+      providerOverride: $SyncValueProvider<DiagnosticMode>(value),
     );
   }
 }
 
 String _$obd2FullDiagnosticRecordingHash() =>
-    r'1e615daa0a3e39d7d11e397b8be1dfd6bbf56506';
+    r'e229c7a153d979c04c7cee0c385dcfdbb9ac43df';
 
-/// #4548 (Epic #4547) — the opt-in "Full diagnostic recording" switch.
-///
-/// When on, every OBD2 trip additionally writes a raw per-command trace
-/// (every request + reply at its own millisecond timestamp), polls the
-/// car's health PIDs and trouble codes continuously (#4549) and takes a
-/// start/stop identity snapshot (#4550). Read once per trip by the
-/// recording pipeline. Off by default — it costs adapter bandwidth and
-/// storage, and exists to analyse a car fault.
-
-abstract class _$Obd2FullDiagnosticRecording extends $Notifier<bool> {
-  bool build();
+abstract class _$Obd2FullDiagnosticRecording extends $Notifier<DiagnosticMode> {
+  DiagnosticMode build();
   @$mustCallSuper
   @override
   void runBuild() {
-    final ref = this.ref as $Ref<bool, bool>;
+    final ref = this.ref as $Ref<DiagnosticMode, DiagnosticMode>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<bool, bool>,
-              bool,
+              AnyNotifier<DiagnosticMode, DiagnosticMode>,
+              DiagnosticMode,
               Object?,
               Object?
             >;

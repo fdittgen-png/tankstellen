@@ -25,22 +25,34 @@ class Obd2FullDiagnosticSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
-    final enabled = ref.watch(obd2FullDiagnosticRecordingProvider);
+    final mode = ref.watch(obd2FullDiagnosticRecordingProvider);
+    final enabled = mode != DiagnosticMode.off;
+    final controller = ref.read(obd2FullDiagnosticRecordingProvider.notifier);
     final recordings = ref.watch(obd2DiagnosticRecordingsProvider);
     final rows = recordings.value ?? const <Obd2DiagnosticRecording>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SwitchListTile(
-          key: const Key('obd2FullDiagnosticToggle'),
+          key: const Key('obd2LiveDiagnosticToggle'),
           value: enabled,
-          title: Text(l.obd2FullDiagnosticTitle),
+          title: Text(l.obd2DiagnosticRecordingsTitle),
           subtitle: Text(
             l.obd2FullDiagnosticSubtitle,
             style: theme.textTheme.bodySmall,
           ),
-          onChanged: (v) =>
-              ref.read(obd2FullDiagnosticRecordingProvider.notifier).set(v),
+          onChanged: (v) => controller.set(
+              v ? DiagnosticMode.live : DiagnosticMode.off),
+          contentPadding: EdgeInsets.zero,
+        ),
+        SwitchListTile(
+          key: const Key('obd2FullDiagnosticToggle'),
+          value: mode == DiagnosticMode.full,
+          title: Text(l.obd2FullDiagnosticTitle),
+          subtitle: const Text('VIN · ECU · Mode 09'),
+          onChanged: enabled
+              ? (v) => controller.set(v ? DiagnosticMode.full : DiagnosticMode.live)
+              : null,
           contentPadding: EdgeInsets.zero,
         ),
         if (enabled || rows.isNotEmpty) ...[
