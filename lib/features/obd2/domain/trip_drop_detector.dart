@@ -14,11 +14,15 @@ import 'obd2_connection_errors.dart';
 /// reconnect scanner) stays on the controller, which is ordering-
 /// sensitive lifecycle that doesn't belong here.
 class TripDropDetector {
+  static const defaultWindow = Duration(seconds: 5);
+  static const defaultThreshold = 3;
+  static const defaultSilentThreshold = 50;
+
   TripDropDetector({
     required this._now,
-    this._dropWindow = const Duration(seconds: 5),
-    this._dropThreshold = 3,
-    this._silentFailureThreshold = 50,
+    this._dropWindow = TripDropDetector.defaultWindow,
+    this._dropThreshold = TripDropDetector.defaultThreshold,
+    this._silentFailureThreshold = TripDropDetector.defaultSilentThreshold,
   });
 
   final DateTime Function() _now;
