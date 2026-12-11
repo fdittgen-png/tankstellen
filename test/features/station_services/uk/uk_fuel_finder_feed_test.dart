@@ -107,6 +107,25 @@ UkFuelFinderFeed _feed(_FuelFinderAdapter adapter) {
 const _london = SearchParams(lat: 51.5, lng: -0.13, radiusKm: 25);
 
 void main() {
+  test('latest effective positive price wins regardless of batch order', () {
+    final rows = UkFuelFinderFeed.mergeToCmaRecords([
+      {'node_id': 'a', 'amenities': ['SHOP', 'CAR_WASH', 'UNKNOWN'],
+       'location': {'latitude': 51.5, 'longitude': 0.1}},
+    ], [
+      {'node_id': 'a', 'fuel_prices': [
+        for (final pair in [(2, '144.9'), (1, 150), (4, 170), (3, 0), (3, 'NaN')])
+          {'fuel_type': 'E10', 'price': pair.$2,
+           'price_change_effective_timestamp': '2026-01-0${pair.$1}T00:00:00Z'},
+      ]},
+    ], now: DateTime.utc(2026, 1, 3));
+    final station = UkStationService.parseCmaStations(rows,
+        lat: 51.5, lng: 0.1, radiusKm: 1).single;
+    expect(station.e10, closeTo(1.449, 0.00001));
+    expect(station.priceUpdatedAt, DateTime.utc(2026, 1, 2));
+    expect(station.amenities, hasLength(2));
+    expect(station.isOpen, isNull);
+  });
+
   final pfsSlice = _fixture('uk_fuel_finder_pfs_slice.json');
   final pricesSlice = _fixture('uk_fuel_finder_pfs_prices_slice.json');
 
