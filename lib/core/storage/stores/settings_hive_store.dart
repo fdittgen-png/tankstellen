@@ -22,6 +22,7 @@ class SettingsHiveStore implements SettingsStorage, ApiKeyStorage {
   Box<dynamic> get _settings => Hive.box(HiveBoxes.settings);
 
   // API Key — stored in platform secure enclave, NOT in plain Hive.
+  static const _keychainReadBudget = Duration(seconds: 15);
   static const _secureStorage = FlutterSecureStorage(
     aOptions: kSecureStorageAndroidOptions,
     iOptions: kSecureStorageIosOptions,
@@ -57,7 +58,7 @@ class SettingsHiveStore implements SettingsStorage, ApiKeyStorage {
   static Future<void> loadApiKey() async {
     // Bound only the side-effect-free platform read. Slow Hive migrations
     // can still finish. Late replies cannot mutate caches or start writes.
-    final all = await _secureStorage.readAll().timeout(const Duration(seconds: 15));
+    final all = await _secureStorage.readAll().timeout(_keychainReadBudget);
     const prefix = '${StorageKeys.apiKey}_';
     _apiKeyCache.clear();
     for (final entry in all.entries) {

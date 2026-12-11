@@ -69,6 +69,11 @@ part 'app_initializer_deferred_tasks.dart';
 /// because it must execute BEFORE `_launch` installs the global handlers
 /// — there is no Zone handler yet at that point.
 class AppInitializer {
+  // Separate launch workloads by platform frames, independent of refresh rate.
+  static const _syncFrame = 1;
+  static const _maintenanceFrame = 2;
+  static const _catalogFrame = 3;
+
   AppInitializer._();
 
   /// Runs the full cold-start sequence; the *only* thing `main()` calls.
@@ -105,7 +110,7 @@ class AppInitializer {
     // cache eviction (#3610), #2317 price-history trim, profile migrations.
     _deferPostFirstFrame(() async {
       unawaited(HiveBoxes.initDeferred());
-      await yieldStartupFrames(2);
+      await yieldStartupFrames(_maintenanceFrame);
       final evicted = await CacheManager(storage).evictBounded();
       if (evicted > 0) {
         healthCounters.increment('cache.evicted', by: evicted);
@@ -120,7 +125,7 @@ class AppInitializer {
     // so structural ordering tests pinning `services < tankSync < launch`
     // keep passing; the sequence body lives in [_runDeferredLaunchSync].
     _deferPostFirstFrame(() async {
-      await yieldStartupFrames(1);
+      await yieldStartupFrames(_syncFrame);
       await CommunityConfig.load();
       await _runDeferredLaunchSync(container, storage,
           initTankSync: _maybeInitTankSync);
@@ -131,7 +136,7 @@ class AppInitializer {
 
     // #950 phase 4 — one-shot `referenceVehicleId` catalog backfill.
     _deferPostFirstFrame(() async {
-      await yieldStartupFrames(3);
+      await yieldStartupFrames(_catalogFrame);
       await ProviderWarmupPhase.migrateVehicleCatalog(container, storage);
     });
 
