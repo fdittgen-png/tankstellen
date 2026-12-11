@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -18,12 +19,14 @@ import '../../../helpers/hive_temp_dir.dart';
 /// memory cache on SettingsHiveStore then holds the value for the
 /// synchronous getApiKey() contract.
 void _mockSecureStorage({
+  List<String>? calls,
   Map<String, String?> initial = const {},
 }) {
   final store = Map<String, String?>.from(initial);
   const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(channel, (call) async {
+    calls?.add(call.method);
     final args = (call.arguments as Map?) ?? {};
     final key = args['key'] as String? ?? '';
     switch (call.method) {
@@ -234,6 +237,36 @@ void main() {
       await Hive.box<dynamic>(HiveBoxes.settings).close();
       await expectLater(store.resetSetupSkip(), completes);
     });
+  });
+
+  testWidgets('a stalled keychain read fails without accepting late keys',
+      (tester) async {
+    final reply = Completer<Map<String, String>>();
+    const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (_) => reply.future);
+    final before = store.getEvApiKey();
+    final pending = expectLater(
+        SettingsHiveStore.loadApiKey(), throwsA(isA<TimeoutException>()));
+    await tester.pump(const Duration(seconds: 16));
+    await pending;
+    reply.complete({'ev_api_key': 'late'});
+    await tester.pump();
+    expect(store.getEvApiKey(), before);
+  });
+
+  test('startup reads once and migrates a missing secure key only once', () async {
+    final calls = <String>[];
+    _mockSecureStorage(initial: {'ev_api_key': 'ev'}, calls: calls);
+    final settings = Hive.box<dynamic>(HiveBoxes.settings);
+    await settings.put('supabase_anon_key', 'legacy');
+    await SettingsHiveStore.loadApiKey();
+    expect(store.getEvApiKey(), 'ev');
+    expect(store.getSupabaseAnonKey(), 'legacy');
+    expect(settings.containsKey('supabase_anon_key'), isFalse);
+    await SettingsHiveStore.loadApiKey();
+    expect(store.getSupabaseAnonKey(), 'legacy');
+    expect(calls, ['readAll', 'write', 'readAll']);
   });
 
   group('Supabase anon key', () {
