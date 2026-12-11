@@ -34,7 +34,9 @@ import 'obd2_diagnostic_recordings.dart';
 /// the UI isolate and never blocks on file I/O. The file stops growing
 /// at [maxBytes] with a final `truncated` mark.
 class Obd2DiagnosticTrace {
-  Obd2DiagnosticTrace._(this._sink, this.file, this._now);
+  Obd2DiagnosticTrace._(this._sink, this.file, this._now, this._liveOnly);
+
+  final bool _liveOnly;
 
   /// The trace of the trip being recorded, or null when no full
   /// diagnostic recording is running. Single-isolate (the OBD2 stack
@@ -78,7 +80,8 @@ class Obd2DiagnosticTrace {
       final started = clock();
       final file = File('${dir.path}/${Obd2DiagnosticRecordings.fileNameFor(started)}');
       final trace =
-          Obd2DiagnosticTrace._(file.openWrite(mode: FileMode.append), file, clock);
+          Obd2DiagnosticTrace._(file.openWrite(mode: FileMode.append), file, clock,
+              header['liveOnly'] == true);
       trace._write({
         'k': 'header',
         'schema': schemaVersion,
@@ -107,6 +110,9 @@ class Obd2DiagnosticTrace {
   /// a `cmd` line with the reply (or the error) and the round-trip time,
   /// and hands the original result / error back unchanged.
   Future<String> observe(String command, Future<String> reply) {
+    // The transport also sees VIN, adapter identification and proprietary
+    // queries during reconnection. Only persist driving requests by default.
+    if (_liveOnly && !_drivingCommand.hasMatch(command.trim())) return reply;
     final sentAt = _now();
     return reply.then((r) {
       _recordCommand(command, sentAt, reply: r);
@@ -116,6 +122,11 @@ class Obd2DiagnosticTrace {
       Error.throwWithStackTrace(e, st);
     });
   }
+
+  static final _drivingCommand = RegExp(
+    r'^(?:01[0-9A-F]{2}|03|07|0A|ATRV|ATDP|ATDPN)$',
+    caseSensitive: false,
+  );
 
   /// A phase boundary or annotation (`snapshot-start`, `vin`, …).
   void mark(String phase, [Map<String, Object?> data = const {}]) => _write({

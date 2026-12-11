@@ -49,6 +49,7 @@ mixin _TripRecordingLifecycle
   /// not running, or already paused either way (a drop pause included).
   bool pause() {
     if (!_run.pauseByUser()) return false;
+    _fullDiag?.mark('pause');
     _scheduler?.stop();
     _emitState();
     return true;
@@ -58,6 +59,7 @@ mixin _TripRecordingLifecycle
   /// drop-pause states. Idempotent; no-op if not paused.
   void resume() {
     if (!_run.isPaused) return;
+    _fullDiag?.mark('resume', {'afterDrop': _run.pausedDueToDrop});
     if (_run.pausedDueToDrop) {
       // Cancel the grace timer + clear the drop-reaction reason.
       _droppedSession.cancelGrace();
@@ -95,6 +97,7 @@ mixin _TripRecordingLifecycle
   void replaceService(Obd2Service service) {
     final old = _service;
     _service = service;
+    _fullDiag?.mark('service-rebound');
     // #3784 — the snapshot layer holds its own reference; without the
     // rebind its support gates kept evaluating the dead original.
     _liveSampleSnapshot.rebindService(service);

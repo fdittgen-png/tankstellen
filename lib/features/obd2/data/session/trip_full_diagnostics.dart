@@ -52,6 +52,9 @@ class TripFullDiagnostics {
   final Map<String, int> _noData = {};
   final Set<String> _subscribed = {};
 
+  // The richer identity/freeze-frame scan takes exclusive adapter time.
+  bool get liveOnly => _header['liveOnly'] == true;
+
   /// The open trace, or null before [begin] / after [end] / when the file
   /// could not be created.
   Obd2DiagnosticTrace? get trace => _trace;
@@ -81,6 +84,7 @@ class TripFullDiagnostics {
   /// which limits the plan to the named health set). Idempotent across
   /// the engine-off → engine-on start path.
   void subscribe(PidScheduler scheduler, {bool Function(int pid)? advertised}) {
+    if (liveOnly && _trace == null) return;
     final others = scheduler.subscribedCommands.difference(_subscribed);
     final plan = buildDiagnosticHealthPlan(
       alreadyPolled: others,
@@ -136,7 +140,7 @@ class TripFullDiagnostics {
     Duration budget = const Duration(seconds: 8),
     DateTime Function() now = DateTime.now,
   }) async {
-    if (_trace == null) return;
+    if (_trace == null || liveOnly) return;
     _trace!.mark('snapshot-$phase');
     final deadline = now().add(budget);
     var failures = 0;

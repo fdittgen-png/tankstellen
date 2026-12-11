@@ -211,7 +211,7 @@ class StorageKeys {
 
   /// #4548 (Epic #4547) — opt-in full diagnostic recording: when on, each
   /// OBD2 trip also writes a raw per-command trace and polls every health
-  /// PID the car exposes. Defaults to `false`.
+  /// PID the car exposes. False opts out. Null records live data without VIN.
   static const String obd2FullDiagnosticRecordingEnabled =
       'obd2_full_diagnostic_recording_enabled';
 

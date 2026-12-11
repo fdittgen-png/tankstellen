@@ -132,7 +132,9 @@ List<DiagnosticHealthCommand> buildDiagnosticHealthPlan({
     }
   }
   if (advertised != null) {
-    for (var pid = 0x01; pid <= 0xC4; pid++) {
+    // The resolver probes through 01C0. Its final data bit is PID DF.
+    const lastDataPid = 0xDF;
+    for (var pid = 0x01; pid <= lastDataPid; pid++) {
       if (_isBitmapPid(pid) || kDiagnosticHealthPids.containsKey(pid)) {
         continue;
       }

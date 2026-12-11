@@ -32,6 +32,32 @@ void main() {
     return d;
   }
 
+  test('live capture keeps telemetry and faults but skips identity scans', () async {
+    final diag = TripFullDiagnostics(
+      header: const {'liveOnly': true},
+      beginTrace: (h) => Obd2DiagnosticTrace.begin(header: h, directory: dir),
+    );
+    await diag.begin();
+    final sent = <String>[];
+    await diag.snapshot('start', (c) async { sent.add(c); return 'OK'; });
+    for (final c in ['010C', 'ATRV', '07', '01DF']) {
+      await diag.trace!.observe(c, Future.value('data'));
+    }
+    for (final c in ['0902', '22F190', 'ATI']) {
+      expect(await diag.trace!.observe(c, Future.value('sensitive')), 'sensitive');
+    }
+    await diag.snapshot('stop', (c) async { sent.add(c); return 'OK'; });
+    await diag.end();
+    expect(sent, isEmpty);
+    final raw = await diag.debugTraceFile!.readAsString();
+    expect(raw, isNot(contains('sensitive')));
+    for (final c in ['010C', 'ATRV', '07', '01DF']) {
+      expect(raw, contains(c));
+    }
+    expect(buildDiagnosticHealthPlan(alreadyPolled: {}, advertised: (p) => p == 0xDF)
+        .map((e) => e.command), contains('01DF'));
+  });
+
   test('#4556 — the default trace lands in the recordings directory; '
       'mark annotates it; the voltage watch runs at 1 s', () async {
     Obd2DiagnosticRecordings.debugDirectoryOverride = dir;

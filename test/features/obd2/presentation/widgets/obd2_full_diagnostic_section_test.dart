@@ -43,6 +43,20 @@ void main() {
                 [Obd2DiagnosticRecording(file: file, startedAt: DateTime.utc(2026, 10, 31, 8), sizeBytes: 2048)]),
           ]);
 
+  testWidgets('live capture defaults on and honors an explicit opt-out', (tester) async {
+    await pump(tester, rows: const []);
+    final live = find.byKey(const Key('obd2LiveDiagnosticToggle'));
+    expect(tester.widget<SwitchListTile>(live).value, isTrue);
+    await tester.tap(live);
+    await tester.pumpAndSettle();
+    expect(storage.getSetting(StorageKeys.obd2FullDiagnosticRecordingEnabled), isFalse);
+    expect(tester.widget<SwitchListTile>(live).value, isFalse);
+    await tester.tap(live);
+    await tester.pumpAndSettle();
+    expect(storage.getSetting(StorageKeys.obd2FullDiagnosticRecordingEnabled), isNull);
+    expect(tester.widget<SwitchListTile>(live).value, isTrue);
+  });
+
   testWidgets('the switch is off by default and persists when flipped',
       (tester) async {
     await pump(tester, rows: const []);
