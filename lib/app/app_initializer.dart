@@ -105,6 +105,7 @@ class AppInitializer {
     // cache eviction (#3610), #2317 price-history trim, profile migrations.
     _deferPostFirstFrame(() async {
       unawaited(HiveBoxes.initDeferred());
+      await yieldStartupFrames(2);
       final evicted = await CacheManager(storage).evictBounded();
       if (evicted > 0) {
         healthCounters.increment('cache.evicted', by: evicted);
@@ -119,6 +120,7 @@ class AppInitializer {
     // so structural ordering tests pinning `services < tankSync < launch`
     // keep passing; the sequence body lives in [_runDeferredLaunchSync].
     _deferPostFirstFrame(() async {
+      await yieldStartupFrames(1);
       await CommunityConfig.load();
       await _runDeferredLaunchSync(container, storage,
           initTankSync: _maybeInitTankSync);
@@ -128,8 +130,10 @@ class AppInitializer {
     _deferPostFirstFrame(_cacheRuntimeVersion);
 
     // #950 phase 4 — one-shot `referenceVehicleId` catalog backfill.
-    _deferPostFirstFrame(
-        () => ProviderWarmupPhase.migrateVehicleCatalog(container, storage));
+    _deferPostFirstFrame(() async {
+      await yieldStartupFrames(3);
+      await ProviderWarmupPhase.migrateVehicleCatalog(container, storage);
+    });
 
     // #1373 phase 3a/3b/3e/3f — legacy-toggle migration kick-off; reading
     // `.future` triggers the build (keepAlive + idempotent no-op re-fire).
@@ -228,6 +232,16 @@ class AppInitializer {
           'health_counters': HealthCounters.init, // #3146
         },
       );
+
+  // Yield from a post-frame callback to distinct subsequent frames.
+  // endOfFrame requests a frame even on an otherwise idle landing page.
+  // Recovery, launch intents and opening deferred boxes stay immediate.
+  static Future<void> yieldStartupFrames(int count) async {
+    await Future<void>.value();
+    for (var i = 0; i < count; i++) {
+      await SchedulerBinding.instance.endOfFrame;
+    }
+  }
 
   // Post-first-frame deferral.
 

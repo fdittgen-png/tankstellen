@@ -55,7 +55,9 @@ class SettingsHiveStore implements SettingsStorage, ApiKeyStorage {
   /// once at startup. Also caches the pre-#3746 legacy single slot so the
   /// one-time DE migration in [getApiKey] can run synchronously.
   static Future<void> loadApiKey() async {
-    final all = await _secureStorage.readAll();
+    // Bound only the side-effect-free platform read. Slow Hive migrations
+    // can still finish. Late replies cannot mutate caches or start writes.
+    final all = await _secureStorage.readAll().timeout(const Duration(seconds: 15));
     const prefix = '${StorageKeys.apiKey}_';
     _apiKeyCache.clear();
     for (final entry in all.entries) {
@@ -65,8 +67,10 @@ class SettingsHiveStore implements SettingsStorage, ApiKeyStorage {
       _apiKeyCache[entry.key.substring(prefix.length)] = value;
     }
     _legacyApiKeyCache = all[StorageKeys.apiKey];
-    await loadEvApiKey();
-    await loadSupabaseAnonKey();
+    // One platform crossing per launch, including missing keys. Replace
+    // both caches so a removed credential cannot survive a reload.
+    _evApiKeyCache = all[StorageKeys.evApiKey];
+    await _cacheSupabaseKey(all[StorageKeys.supabaseAnonKey]);
   }
 
   @override
@@ -160,8 +164,12 @@ class SettingsHiveStore implements SettingsStorage, ApiKeyStorage {
   /// Load the Supabase anon key into memory and migrate any legacy plain-Hive
   /// value that pre-dates secure storage (issue #389).
   static Future<void> loadSupabaseAnonKey() async {
-    _supabaseAnonKeyCache =
-        await _secureStorage.read(key: StorageKeys.supabaseAnonKey);
+    await _cacheSupabaseKey(
+        await _secureStorage.read(key: StorageKeys.supabaseAnonKey));
+  }
+
+  static Future<void> _cacheSupabaseKey(String? key) async {
+    _supabaseAnonKeyCache = key;
     if (_supabaseAnonKeyCache != null) return;
 
     // One-time migration from plain Hive settings.

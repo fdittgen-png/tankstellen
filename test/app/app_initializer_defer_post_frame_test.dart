@@ -38,6 +38,24 @@ import 'package:tankstellen/app/app_initializer.dart';
 ///    harness primitive that lets the real (non-faked) microtask queue
 ///    backing the `unawaited(run())` future actually drain to completion.
 void main() {
+  testWidgets('heavy launch work starts on separate idle frames', (tester) async {
+    final starts = <int>[];
+    for (var i = 1; i <= 3; i++) {
+      final index = i;
+      AppInitializer.deferPostFirstFrame(() async {
+        await AppInitializer.yieldStartupFrames(index);
+        starts.add(index);
+      });
+    }
+    await tester.pumpWidget(const SizedBox());
+    expect(starts, isEmpty);
+    for (var i = 1; i <= 3; i++) {
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pump();
+      expect(starts, hasLength(i));
+    }
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   /// Pumps a real frame (so the post-frame callback fires) and then awaits
