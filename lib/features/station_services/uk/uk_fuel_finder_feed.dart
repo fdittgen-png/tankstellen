@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/services/dio_factory.dart';
+import '../../../core/time/app_clock.dart';
 import '../../../core/utils/json_extensions.dart';
 import 'uk_fuel_finder_auth.dart';
 
@@ -231,7 +232,7 @@ class UkFuelFinderFeed {
     List<Map<String, dynamic>> prices, {
     DateTime? now,
   }) {
-    final asOf = now ?? DateTime.now();
+    final asOf = now ?? const SystemClock().now();
     final timestamps = <String, Map<String, DateTime>>{};
     final byId = <String, Map<String, dynamic>>{};
 

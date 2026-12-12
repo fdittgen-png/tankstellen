@@ -225,7 +225,7 @@ class UkStationService with StationServiceHelpers implements StationService {
           amenities: {
             if (facilities is List)
               for (final code in facilities.whereType<String>())
-                if (_amenities[code.trim().toUpperCase()] case final value?) value,
+                ?_amenities[code.trim().toUpperCase()],
           },
           id: stationId,
           name: m['site_name']?.toString() ??
