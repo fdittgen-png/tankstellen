@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tankstellen/app/app_initializer.dart';
+import 'package:tankstellen/app/startup/launch_frames.dart';
 
 /// Runtime tests for the `AppInitializer.deferPostFirstFrame` helper
 /// introduced by #795 phase 1.
@@ -43,7 +44,7 @@ void main() {
     for (var i = 1; i <= 3; i++) {
       final index = i;
       AppInitializer.deferPostFirstFrame(() async {
-        await AppInitializer.yieldStartupFrames(index);
+        await LaunchFrames.values[index - 1].wait();
         starts.add(index);
       });
     }

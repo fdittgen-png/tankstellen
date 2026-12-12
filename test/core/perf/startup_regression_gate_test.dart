@@ -165,7 +165,8 @@ const List<String> _preFirstFrameAwaits = [
 /// Every `await` in the body, including those inside the post-first-frame
 /// closures — the backstop for an await added where [_isTopLevelStatement]
 /// cannot see it.
-const int _totalAwaitsInRunBody = 8;
+// Three post-frame yields and the deferred catalog migration.
+const int _totalAwaitsInRunBody = 12;
 
 final RegExp _awaitPattern = RegExp(r'\bawait\b');
 

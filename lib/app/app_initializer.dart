@@ -46,6 +46,7 @@ import '../features/feature_management/application/legacy_toggle_migration_provi
 import '../features/price_history/data/repositories/price_history_repository.dart';
 import '../features/profile/data/repositories/profile_repository.dart';
 import 'startup/startup_overrides.dart';
+import 'startup/launch_frames.dart';
 import 'startup/storage_failure_gate.dart';
 import 'startup/launch_sync_phase.dart';
 import 'startup/launch_critical_path.dart';
@@ -69,11 +70,6 @@ part 'app_initializer_deferred_tasks.dart';
 /// because it must execute BEFORE `_launch` installs the global handlers
 /// — there is no Zone handler yet at that point.
 class AppInitializer {
-  // Separate launch workloads by platform frames, independent of refresh rate.
-  static const _syncFrame = 1;
-  static const _maintenanceFrame = 2;
-  static const _catalogFrame = 3;
-
   AppInitializer._();
 
   /// Runs the full cold-start sequence; the *only* thing `main()` calls.
@@ -110,7 +106,7 @@ class AppInitializer {
     // cache eviction (#3610), #2317 price-history trim, profile migrations.
     _deferPostFirstFrame(() async {
       unawaited(HiveBoxes.initDeferred());
-      await yieldStartupFrames(_maintenanceFrame);
+      await LaunchFrames.maintenance.wait();
       final evicted = await CacheManager(storage).evictBounded();
       if (evicted > 0) {
         healthCounters.increment('cache.evicted', by: evicted);
@@ -120,12 +116,9 @@ class AppInitializer {
       await _migrateProfilesDeferred(storage);
     });
 
-    // #795 phase 1 — defer Supabase/TankSync warm-up and community-config
-    // asset read past the first frame. Call sites stay here (non-awaited)
-    // so structural ordering tests pinning `services < tankSync < launch`
-    // keep passing; the sequence body lives in [_runDeferredLaunchSync].
+    // Community configuration and sync run after the first frame.
     _deferPostFirstFrame(() async {
-      await yieldStartupFrames(_syncFrame);
+      await LaunchFrames.sync.wait();
       await CommunityConfig.load();
       await _runDeferredLaunchSync(container, storage,
           initTankSync: _maybeInitTankSync);
@@ -134,9 +127,8 @@ class AppInitializer {
     // #570 — cache the runtime version post-frame (About screen reads it).
     _deferPostFirstFrame(_cacheRuntimeVersion);
 
-    // #950 phase 4 — one-shot `referenceVehicleId` catalog backfill.
     _deferPostFirstFrame(() async {
-      await yieldStartupFrames(_catalogFrame);
+      await LaunchFrames.catalog.wait();
       await ProviderWarmupPhase.migrateVehicleCatalog(container, storage);
     });
 
@@ -237,16 +229,6 @@ class AppInitializer {
           'health_counters': HealthCounters.init, // #3146
         },
       );
-
-  // Yield from a post-frame callback to distinct subsequent frames.
-  // endOfFrame requests a frame even on an otherwise idle landing page.
-  // Recovery, launch intents and opening deferred boxes stay immediate.
-  static Future<void> yieldStartupFrames(int count) async {
-    await Future<void>.value();
-    for (var i = 0; i < count; i++) {
-      await SchedulerBinding.instance.endOfFrame;
-    }
-  }
 
   // Post-first-frame deferral.
 
