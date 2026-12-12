@@ -123,7 +123,9 @@ class TripFullDiagnostics {
     _trace?.mark('freeze-frame', {'code': code});
     for (final command in kDiagnosticSnapshotCommands) {
       if (!command.startsWith('02') || command == query ||
-          scheduler.subscribedCommands.contains(command)) continue;
+          scheduler.subscribedCommands.contains(command)) {
+        continue;
+      }
       scheduler.subscribe(
         command,
         ScheduledPid(hz: DiagnosticHealthRates.dtc,
