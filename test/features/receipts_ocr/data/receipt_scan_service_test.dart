@@ -185,7 +185,7 @@ void main() {
       final file = File(capture.path);
       await file.writeAsBytes([1, 2, 3]);
       expect(await service.parseReceiptImage(file.path), isNull);
-      expect(await file.exists(), isTrue);
+      expect(file.existsSync(), isTrue);
       final handle = await file.open(mode: FileMode.write);
       await handle.truncate(17 * 1024 * 1024);
       await handle.close();
@@ -200,7 +200,7 @@ void main() {
       final scanner = ReceiptScanService(engineFactory: () => engine);
       expect(await scanner.parseReceiptImage(capture.path), isNull);
       expect(engine.disposeCalls, 1);
-      expect(await File(capture.path).exists(), isTrue);
+      expect(File(capture.path).existsSync(), isTrue);
     });
 
     test('overlap and disposal leave active recognition intact until cleanup', () async {
@@ -219,8 +219,8 @@ void main() {
       scanner.dispose();
       expect(engine.disposeCalls, 1);
       expect(engine.recognizeCalls, 1);
-      expect(await File(copy).exists(), isFalse);
-      expect(await File(capture.path).exists(), isTrue);
+      expect(File(copy).existsSync(), isFalse);
+      expect(File(capture.path).existsSync(), isTrue);
     });
 
     test('returns null when user cancels the camera', () async {
