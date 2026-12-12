@@ -49,7 +49,7 @@ class Obd2FullDiagnosticSection extends ConsumerWidget {
           key: const Key('obd2FullDiagnosticToggle'),
           value: mode == DiagnosticMode.full,
           title: Text(l.obd2FullDiagnosticTitle),
-          subtitle: const Text('VIN · ECU · SAE J1979 09'), // i18n-ignore: protocol identifiers
+          subtitle: Text(l.vinLabel),
           onChanged: enabled
               ? (v) => controller.set(v ? DiagnosticMode.full : DiagnosticMode.live)
               : null,
