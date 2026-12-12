@@ -134,6 +134,8 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
+        # The libre endpoint regression reads a historical commit.
+        fetch-depth: 0
         persist-credentials: false
     - uses: actions/download-artifact@v8
       with:
