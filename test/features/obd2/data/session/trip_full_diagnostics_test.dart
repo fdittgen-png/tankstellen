@@ -40,7 +40,7 @@ void main() {
     await diag.begin();
     final sent = <String>[];
     await diag.snapshot('start', (c) async { sent.add(c); return 'OK'; });
-    for (final c in ['010C', 'ATRV', '07', '01DF']) {
+    for (final c in ['010C', 'ATRV', '07', '01DF', '020500', '0A']) {
       await diag.trace!.observe(c, Future.value('data'));
     }
     for (final c in ['0902', '22F190', 'ATI']) {
@@ -51,7 +51,7 @@ void main() {
     expect(sent, isEmpty);
     final raw = await diag.debugTraceFile!.readAsString();
     expect(raw, isNot(contains('sensitive')));
-    for (final c in ['010C', 'ATRV', '07', '01DF']) {
+    for (final c in ['010C', 'ATRV', '07', '01DF', '020500', '0A']) {
       expect(raw, contains(c));
     }
     expect(buildDiagnosticHealthPlan(alreadyPolled: {}, advertised: (p) => p == 0xDF)
@@ -89,6 +89,24 @@ void main() {
     expect(diag.subscribedCommands, isNot(contains('0142')));
     expect(diag.subscribedCommands, containsAll(['01A4', '0101', '03', '07']));
     expect(s.subscribedCommands, containsAll(diag.subscribedCommands));
+  });
+
+  test('only a new freeze-frame DTC schedules one read of its engine data', () {
+    final calls = <String, void Function(String)>{};
+    final s = _Capturing(scheduler(), calls);
+    final diag = TripFullDiagnostics(header: const {});
+    diag.subscribe(s);
+    expect(s.subscribedCommands, containsAll(['0A', '0105', '015C']));
+    final fault = calls['020200']!;
+    fault('NO DATA');
+    expect(s.subscribedCommands, isNot(contains('020500')));
+    fault('42 02 00 01 33');
+    expect(s.subscribedCommands, containsAll(['020500', '020C00']));
+    calls['020500']!('42 05 00 7B');
+    fault('42 02 00 01 33');
+    expect(s.subscribedCommands, isNot(contains('020500')));
+    fault('42 02 00 01 34');
+    expect(s.subscribedCommands, contains('020500'));
   });
 
   test('three NO DATA in a row drop a command; a real reply resets', () {

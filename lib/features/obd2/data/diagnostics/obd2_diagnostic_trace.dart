@@ -124,7 +124,7 @@ class Obd2DiagnosticTrace {
   }
 
   static final _drivingCommand = RegExp(
-    r'^(?:01[0-9A-F]{2}|03|07|0A|ATRV|ATDP|ATDPN)$',
+    r'^(?:01[0-9A-F]{2}|02[0-9A-F]{2}00|03|07|0A|ATRV|ATDP|ATDPN)$',
     caseSensitive: false,
   );
 

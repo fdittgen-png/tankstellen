@@ -69,12 +69,7 @@ mixin _TripRecordingLifecycle
       // a user who resumes after a silent-failure drop and then hits
       // a fresh silent failure would never get a second snackbar.
       _dropDetector.reset();
-      // Also tear down the auto-reconnect scanner (#797 phase 3) —
-      // either we got here because the scanner fired its callback
-      // (in which case it already stopped itself), or the user
-      // tapped "Resume" manually on the pause banner before the
-      // scanner reconnected. Either way, no scanner should survive
-      // the resume transition.
+      // Stop any scanner still running after a manual resume.
       unawaited(_droppedSession.stopReconnectScanner());
       _droppedSession.clearPausedTripRow();
       // #2671 — a drop-pause gated the scheduler's dispatch (pauseScheduler);
@@ -101,10 +96,7 @@ mixin _TripRecordingLifecycle
     // #3784 — the snapshot layer holds its own reference; without the
     // rebind its support gates kept evaluating the dead original.
     _liveSampleSnapshot.rebindService(service);
-    // #3776 — arm the grace + clear the detector even on an IDENTICAL
-    // swap: the old early-return skipped both, so a reattach that fired
-    // on the same instance resumed polling with no reconnect grace and a
-    // dirty error window — the first post-resume poll re-tripped a drop.
+    // Re-arm grace even when the adapter reconnects on the same instance.
     _reconnectGraceUntil = _now().add(_reconnectGrace);
     // #2907 — the reconnected link is healthy: clear the drop detector's
     // error window (incl. any dead-transport short-circuits the [_runTransport]
