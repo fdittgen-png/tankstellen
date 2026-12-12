@@ -132,9 +132,7 @@ class AppInitializer {
       await ProviderWarmupPhase.migrateVehicleCatalog(container, storage);
     });
 
-    // #1373 phase 3a/3b/3e/3f — legacy-toggle migration kick-off; reading
-    // `.future` triggers the build (keepAlive + idempotent no-op re-fire).
-    // Non-awaited, non-fatal — see `legacyToggleMigrationProvider`.
+    // Trigger the idempotent legacy-toggle migration after paint.
     _deferPostFirstFrame(() async {
       try {
         unawaited(container.read(legacyToggleMigrationProvider.future));
