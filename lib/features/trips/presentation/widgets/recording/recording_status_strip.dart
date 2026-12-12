@@ -30,10 +30,17 @@ class RecordingStatusStrip extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final status = ref.watch(recordingLinkStatusProvider);
     final reconnecting = status.obd2 is Obd2StatusReconnecting;
-    return Row(
+    final stacked = MediaQuery.orientationOf(context) == Orientation.portrait &&
+        (MediaQuery.sizeOf(context).width < 360 ||
+         MediaQuery.textScalerOf(context).scale(14) > 18);
+    return Flex(
+      direction: stacked ? Axis.vertical : Axis.horizontal,
+      mainAxisSize: MainAxisSize.min,
       key: const Key('recordingStatusStrip'),
       children: [
-        Expanded(
+        Flexible(
+          flex: stacked ? 0 : 1,
+          fit: FlexFit.tight,
           child: _StatusPill(
             key: const Key('recordingObd2StatusChip'),
             icon: obd2StatusIcon(status.obd2),
@@ -48,8 +55,10 @@ class RecordingStatusStrip extends ConsumerWidget {
             )),
           ),
         ),
-        const SizedBox(width: 8),
-        Expanded(
+        const SizedBox(width: 8, height: 8),
+        Flexible(
+          flex: stacked ? 0 : 1,
+          fit: FlexFit.tight,
           child: _StatusPill(
             key: const Key('recordingGpsStatusChip'),
             icon: gpsStatusIcon(status.gps),
@@ -98,6 +107,8 @@ class _StatusPill extends StatelessWidget {
         emphasized ? scheme.onPrimaryContainer : scheme.onSurfaceVariant;
     return Semantics(
       button: true,
+      excludeSemantics: true,
+      onTap: onTap,
       label: label,
       child: Material(
         color: background,
@@ -109,7 +120,7 @@ class _StatusPill extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Row(
               children: [
-                if (busy)
+                if (busy && !MediaQuery.disableAnimationsOf(context))
                   SizedBox(
                     width: 16,
                     height: 16,
@@ -126,7 +137,7 @@ class _StatusPill extends StatelessWidget {
                     label,
                     style: theme.textTheme.labelMedium
                         ?.copyWith(color: foreground),
-                    maxLines: 1,
+                    maxLines: MediaQuery.orientationOf(context) == Orientation.portrait ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),

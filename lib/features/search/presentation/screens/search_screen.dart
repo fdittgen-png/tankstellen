@@ -236,7 +236,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
     // pin + reduce-to-PiP controls the trip-recording screen carries. Both
     // are Android-only (the minimise button hides where PiP can't host app
     // UI); iOS shows neither — gated on the radar being active.
-    final radarActive = ref.watch(radarSearchProvider).active;
+    final radarActive = ref.watch(radarSearchProvider.select((state) => state.active));
 
     // #2678 — arm the native auto-PiP opt-in while the radar is active, so the
     // app shrinks into the tile (onUserLeaveHint) when the user leaves to
@@ -334,7 +334,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
     // "view details" affordance (the list-card detail navigation). Off radar,
     // the pre-#2939 behaviour is unchanged: a selection shows the inline
     // detail, falling back to the map placeholder.
-    final radarActive = ref.watch(radarSearchProvider).active;
+    final radarActive = ref.watch(radarSearchProvider.select((state) => state.active));
 
     return ResponsiveMasterDetail(
       master: _buildSearchContent(context),
@@ -375,7 +375,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
     // list) fills the whole left pane — the bars stole most of the short
     // landscape height and left the scope tiny. Portrait keeps them.
     final hideChromeForLandscapeRadar =
-        isWideScreen(context) && ref.watch(radarSearchProvider).active;
+        isWideScreen(context) && ref.watch(radarSearchProvider.select((state) => state.active));
     return Column(
       children: [
         SearchChromeBanners(

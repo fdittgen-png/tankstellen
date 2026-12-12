@@ -207,7 +207,7 @@ class SearchSummaryBar extends ConsumerWidget {
       child: SizedBox(
         width: double.infinity,
         child: Material(
-        color: theme.colorScheme.surfaceContainerHighest,
+        color: theme.colorScheme.surfaceContainerLow,
         child: InkWell(
           onTap: () => _openCriteria(context),
           child: Padding(
@@ -217,7 +217,14 @@ class SearchSummaryBar extends ConsumerWidget {
             // #4080 — ONE row, always: a chip that does not fit scrolls
             // sideways instead of wrapping the band to two rows and
             // pushing the map down.
-            child: SingleChildScrollView(
+            child: Row(children: [
+              // Keep the edit affordance fixed while long criteria scroll.
+              Tooltip(
+                message: l10n.searchCriteriaSemanticLabel,
+                child: Icon(Icons.tune_rounded, color: theme.colorScheme.primary, size: 18),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 spacing: 6,
@@ -268,7 +275,8 @@ class SearchSummaryBar extends ConsumerWidget {
                   ),
                 if (!radarActive) const PriceFreshnessSegment(),
               ],
-            )),
+            ))),
+            ]),
           ),
         ),
         ),
