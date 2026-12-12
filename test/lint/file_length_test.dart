@@ -424,7 +424,7 @@ void main() {
     // left; the runtime services are a library of their own.
     // #4319 — 731 → 677: the launch graph and the widget probe became
     // libraries of their own (launch_critical_path, widget_launch_probe).
-    'lib/app/app_initializer.dart': 677,
+    'lib/app/app_initializer.dart': 676,
     'lib/features/obd2/data/obd2_comm_diagnostics.dart': 726,
     'lib/features/vehicle/presentation/screens/edit_vehicle_screen.dart': 714,
     'lib/features/obd2/data/protocol/adapter_registry.dart': 706,
