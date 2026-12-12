@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:tankstellen/features/receipts_ocr/data/ereceipt/ereceipt_text_parser.dart';
 import 'package:tankstellen/features/receipts_ocr/data/receipt_parser.dart';
@@ -78,7 +79,7 @@ String _fixture(String name) => File(
 Future<({String path, Directory dir})> _tempCapture() async {
   final dir = await Directory.systemTemp.createTemp('share_receipt_screen_');
   final file = File('${dir.path}${Platform.pathSeparator}receipt.jpg');
-  await file.writeAsBytes(<int>[0xFF, 0xD8, 0xFF, 0xD9]);
+  await file.writeAsBytes(img.encodeJpg(img.Image(width: 32, height: 16)));
   return (path: file.path, dir: dir);
 }
 

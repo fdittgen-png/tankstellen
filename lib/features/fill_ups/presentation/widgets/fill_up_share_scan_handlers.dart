@@ -126,9 +126,9 @@ Future<void> runSharedReceiptScan(
       country: state.activeCountry,
       brand: state.stationBrand,
     );
-    if (outcome == null || !state.isMounted()) return;
+    if (!state.isMounted()) return;
 
-    if (!outcome.parse.hasData) {
+    if (outcome == null || !outcome.parse.hasData) {
       if (context.mounted) {
         SnackBarHelper.show(context, l.scanReceiptNoData);
       }
