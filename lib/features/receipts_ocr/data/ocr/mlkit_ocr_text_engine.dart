@@ -45,5 +45,14 @@ class MlKitOcrTextEngine implements OcrTextEngine {
   }
 
   @override
-  void dispose() => _recognizer.close();
+  void dispose() => unawaited(_close());
+
+  Future<void> _close() async {
+    try {
+      await _recognizer.close();
+    } catch (e, st) {
+      unawaited(errorLogger.log(ErrorLayer.storage, e, st,
+          context: const {'where': 'OCR recognizer close'}));
+    }
+  }
 }

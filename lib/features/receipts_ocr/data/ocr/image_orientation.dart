@@ -19,7 +19,7 @@ import '../../../../core/logging/error_logger.dart';
 /// recognizer always sees an upright image.
 ///
 /// Returns the upright JPEG bytes, or `null` when the input cannot be
-/// decoded as a JPEG — the caller then OCRs the original unchanged.
+/// decoded safely.
 Uint8List? bakeImageOrientation(Uint8List jpegBytes) {
   try {
     final decoded = img.decodeJpg(jpegBytes);
@@ -27,7 +27,7 @@ Uint8List? bakeImageOrientation(Uint8List jpegBytes) {
     final upright = img.bakeOrientation(decoded);
     return img.encodeJpg(upright, quality: 90);
   } catch (e, st) {
-    // A malformed / non-JPEG file is not fatal — OCR the original.
+
     unawaited(errorLogger.log(ErrorLayer.storage, e, st,
         context: const {'where': 'bakeImageOrientation: decode failed'}));
     return null;
@@ -52,13 +52,19 @@ const int kReceiptOcrMaxDimension = 1600;
 /// its full resolution for the bad-scan report flow (#713).
 ///
 /// Returns the processed JPEG bytes, or `null` when the input cannot be
-/// decoded as a JPEG — the caller then OCRs the original unchanged.
+/// decoded safely.
 Uint8List? prepareReceiptImageForOcr(
   Uint8List jpegBytes, {
   int maxDimension = kReceiptOcrMaxDimension,
 }) {
   try {
-    final decoded = img.decodeJpg(jpegBytes);
+    const maxPixels = 16 * 1000 * 1000;
+    final img.Decoder decoder = jpegBytes.isNotEmpty && jpegBytes.first == 0x89
+        ? img.PngDecoder()
+        : img.JpegDecoder(maxPixels: maxPixels);
+    final info = decoder.startDecode(jpegBytes);
+    if (info == null || info.width * info.height > maxPixels || info.numFrames > 1) return null;
+    final decoded = decoder.decodeFrame(0);
     if (decoded == null) return null;
     var upright = img.bakeOrientation(decoded);
     final longest =
@@ -74,7 +80,7 @@ Uint8List? prepareReceiptImageForOcr(
     }
     return img.encodeJpg(upright, quality: 90);
   } catch (e, st) {
-    // A malformed / non-JPEG file is not fatal — OCR the original.
+
     unawaited(errorLogger.log(ErrorLayer.storage, e, st,
         context: const {'where': 'prepareReceiptImageForOcr: decode failed'}));
     return null;
