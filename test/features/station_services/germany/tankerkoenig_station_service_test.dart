@@ -8,6 +8,7 @@ import 'package:tankstellen/core/error/exceptions.dart';
 import 'package:tankstellen/features/station_services/germany/tankerkoenig_station_service.dart';
 import 'package:tankstellen/core/services/service_result.dart';
 import 'package:tankstellen/core/domain/search_params.dart';
+import 'package:tankstellen/core/domain/fuel_type.dart';
 
 import '../../../mocks/mocks.dart';
 
@@ -55,6 +56,26 @@ void main() {
       expect(result.data.first.brand, 'STAR');
       expect(result.data.first.e10, 1.799);
       expect(result.source, ServiceSource.tankerkoenigApi);
+    });
+
+    test('single-grade price belongs only to the requested fuel', () async {
+      final row = <String, dynamic>{
+        'id': 'station', 'name': 'S', 'brand': 'B', 'street': 'X',
+        'postCode': 12345, 'place': 'Berlin', 'lat': 52.52, 'lng': 13.405,
+        'price': '1,749', 'e5': false, 'diesel': 0,
+      };
+      when(() => mockDio.get<dynamic>(any(), queryParameters: any(named: 'queryParameters'),
+          cancelToken: any(named: 'cancelToken'))).thenAnswer((_) async => Response(
+        requestOptions: RequestOptions(),
+        data: {'ok': true, 'stations': [row, {...row, 'id': 'b', 'e10': false}]},
+      ));
+      final items = (await service.searchStations(const SearchParams(
+        lat: 52.52, lng: 13.405, fuelType: FuelType.e10))).data;
+      expect(items.first.e10, 1.749);
+      expect(items.first.e5, isNull);
+      expect(items.first.diesel, isNull);
+      expect(items.last.e10, isNull);
+      expect(row.containsKey('e10'), isFalse);
     });
 
     test('returns empty list for empty stations array', () async {
