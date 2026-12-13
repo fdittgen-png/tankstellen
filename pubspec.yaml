@@ -31,7 +31,9 @@ dependencies:
   hive_flutter: ^1.1.0
 
   # Maps & Location
-  flutter_map: ^8.3.2
+  # MarkerNode in flutter_map_marker_cluster 8.2.2 lacks the new
+  # Marker.useDimensionsInMeters property introduced in 8.4.0 (#4610).
+  flutter_map: '>=8.3.2 <8.4.0'
   flutter_map_marker_cluster: ^8.2.2
   # Pinned to 0.x — latlong2 0.10.x is a breaking API bump used
   # pervasively by the map + routing layer. Bump under its own
