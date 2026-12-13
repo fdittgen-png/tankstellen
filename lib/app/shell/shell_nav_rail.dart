@@ -44,6 +44,13 @@ class ShellNavRail extends StatelessWidget {
     final theme = Theme.of(context);
 
     return NavigationRail(
+      backgroundColor: theme.colorScheme.surface,
+      useIndicator: true,
+      indicatorColor: theme.colorScheme.primaryContainer,
+      indicatorShape: const StadiumBorder(),
+      selectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
+        color: theme.colorScheme.primary, fontWeight: FontWeight.w700,
+      ),
       selectedIndex: currentIndex,
       onDestinationSelected: onTap,
       // #3056 — a COMPACT rail (every label UNDER its icon) on every wide
@@ -58,7 +65,6 @@ class ShellNavRail extends StatelessWidget {
       ),
       destinations: List.generate(items.length, (i) {
         final item = items[i];
-        final selected = i == currentIndex;
         final controller = iconControllers[branchForSlot[i]];
         return NavigationRailDestination(
           icon: ShellBounceIcon(
@@ -76,7 +82,7 @@ class ShellNavRail extends StatelessWidget {
             color: theme.colorScheme.primary,
           ),
           label: Text(item.label),
-          padding: EdgeInsets.symmetric(vertical: selected ? 4 : 0),
+          padding: const EdgeInsets.symmetric(vertical: 2),
         );
       }),
     );

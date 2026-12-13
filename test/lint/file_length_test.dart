@@ -362,7 +362,7 @@ void main() {
     // #4548/#4549/#4550 — 2501 → 2532: the opt-in full diagnostic
     // recording (one owned `TripFullDiagnostics` collaborator); the quiet
     // window became one shared `_quietWindow` for protocol work + snapshot.
-    'lib/features/obd2/data/session/trip_recording_controller.dart': 2532,
+    'lib/features/obd2/data/session/trip_recording_controller.dart': 2529,
     // #4035 — 1 541 → 1 517: the pure ELM AT grammar (the `ATI` command,
     // the firmware-string parse, the reset-command test) left the library.
     // #4315 — 1 517 → 1 368: the dead pull fuel-rate entry point, the
@@ -424,7 +424,7 @@ void main() {
     // left; the runtime services are a library of their own.
     // #4319 — 731 → 677: the launch graph and the widget probe became
     // libraries of their own (launch_critical_path, widget_launch_probe).
-    'lib/app/app_initializer.dart': 677,
+    'lib/app/app_initializer.dart': 676,
     'lib/features/obd2/data/obd2_comm_diagnostics.dart': 726,
     'lib/features/vehicle/presentation/screens/edit_vehicle_screen.dart': 714,
     'lib/features/obd2/data/protocol/adapter_registry.dart': 706,

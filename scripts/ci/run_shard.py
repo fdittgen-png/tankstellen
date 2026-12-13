@@ -84,12 +84,38 @@ def run(files, coverage, output, executable='flutter'):
     return record
 
 
+# These directories have dedicated gates for every non-doc PR. Never
+# delegate measured files: coverage-policy needs their per-shard LCOV.
+GATES = {
+    'test/l10n/': 'l10n-gate',
+    'test/lint/': 'l10n-gate',
+    'test/core/perf/': 'startup-budget',
+    'test/integration/': 'integration',
+}
+
+
+def partition(plan, index, use_gates):
+    shard = plan['shards'][index]
+    if not use_gates or plan['event'] != 'pull_request' or plan['docs']:
+        return shard, {}
+    owners = {path: gate for path in shard['plain']
+              for prefix, gate in GATES.items() if path.startswith(prefix)}
+    return {'plain': [p for p in shard['plain'] if p not in owners],
+            'coverage': shard['coverage']}, owners
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--shard', type=int, choices=range(4), required=True)
+    parser.add_argument('--deduplicate-gates', action='store_true')
+    parser.add_argument('--inspect', action='store_true')
     args = parser.parse_args()
     plan = load(Path('ci-plan'))
-    shard = plan['shards'][args.shard]
+    shard, delegated = partition(plan, args.shard, args.deduplicate_gates)
+    if args.inspect:
+        print('true' if any(shard.values()) else 'false')
+        return
+    print(f'{len(delegated)} files assigned to dedicated checks')
     output = Path('ci-results')
     output.mkdir(exist_ok=True)
     Path('coverage').mkdir(exist_ok=True)
@@ -101,7 +127,7 @@ def main():
         results.append(record)
         (output / 'result.json').write_text(json.dumps({'source': plan['source'],
             'base': plan['base'], 'run': plan['run'], 'attempt': plan['attempt'],
-            'shard': args.shard, 'results': results}, indent=2) + '\n')
+            'shard': args.shard, 'delegated': delegated, 'results': results}, indent=2) + '\n')
     if not Path('coverage/lcov.info').exists():
         # An empty allocation / tag-excluded slice is explicit in result.json.
         if not shard['coverage'] or results[-1]['exit'] == 79:

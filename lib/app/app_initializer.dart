@@ -46,6 +46,7 @@ import '../features/feature_management/application/legacy_toggle_migration_provi
 import '../features/price_history/data/repositories/price_history_repository.dart';
 import '../features/profile/data/repositories/profile_repository.dart';
 import 'startup/startup_overrides.dart';
+import 'startup/launch_frames.dart';
 import 'startup/storage_failure_gate.dart';
 import 'startup/launch_sync_phase.dart';
 import 'startup/launch_critical_path.dart';
@@ -105,6 +106,7 @@ class AppInitializer {
     // cache eviction (#3610), #2317 price-history trim, profile migrations.
     _deferPostFirstFrame(() async {
       unawaited(HiveBoxes.initDeferred());
+      await LaunchFrames.maintenance.wait();
       final evicted = await CacheManager(storage).evictBounded();
       if (evicted > 0) {
         healthCounters.increment('cache.evicted', by: evicted);
@@ -114,11 +116,9 @@ class AppInitializer {
       await _migrateProfilesDeferred(storage);
     });
 
-    // #795 phase 1 — defer Supabase/TankSync warm-up and community-config
-    // asset read past the first frame. Call sites stay here (non-awaited)
-    // so structural ordering tests pinning `services < tankSync < launch`
-    // keep passing; the sequence body lives in [_runDeferredLaunchSync].
+    // Community configuration and sync run after the first frame.
     _deferPostFirstFrame(() async {
+      await LaunchFrames.sync.wait();
       await CommunityConfig.load();
       await _runDeferredLaunchSync(container, storage,
           initTankSync: _maybeInitTankSync);
@@ -127,13 +127,12 @@ class AppInitializer {
     // #570 — cache the runtime version post-frame (About screen reads it).
     _deferPostFirstFrame(_cacheRuntimeVersion);
 
-    // #950 phase 4 — one-shot `referenceVehicleId` catalog backfill.
-    _deferPostFirstFrame(
-        () => ProviderWarmupPhase.migrateVehicleCatalog(container, storage));
+    _deferPostFirstFrame(() async {
+      await LaunchFrames.catalog.wait();
+      await ProviderWarmupPhase.migrateVehicleCatalog(container, storage);
+    });
 
-    // #1373 phase 3a/3b/3e/3f — legacy-toggle migration kick-off; reading
-    // `.future` triggers the build (keepAlive + idempotent no-op re-fire).
-    // Non-awaited, non-fatal — see `legacyToggleMigrationProvider`.
+    // Trigger the idempotent legacy-toggle migration after paint.
     _deferPostFirstFrame(() async {
       try {
         unawaited(container.read(legacyToggleMigrationProvider.future));

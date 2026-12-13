@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import '../../../core/domain/fuel_type.dart';
+import 'ocr_numeric_normalization.dart';
 import 'ocr/ocr_trace_recorder.dart';
 import 'ocr/pump_ocr_config.dart';
 import 'ocr/pump_validation_gate.dart';
@@ -63,7 +64,8 @@ class ReceiptParser {
     OcrLocaleProfile? profile,
     OcrTraceRecorder? trace,
   }) {
-    final lines = text.split('\n').map((l) => l.trim()).toList();
+    final originalLines = text.split('\n').map((l) => l.trim()).toList();
+    final lines = originalLines.map(_repairAmount).toList();
     final fullText = lines.join(' ');
 
     final brand = detectBrand(lines, fullText);
@@ -100,7 +102,7 @@ class ReceiptParser {
     // #4215 — the fiscal pass runs LAST, over the same text, so neither
     // the override merge nor the reconciliation can drop it.
     return reconciled
-        .withFiscal(extractReceiptFiscalFields(lines, profile: profile));
+        .withFiscal(extractReceiptFiscalFields(originalLines, profile: profile));
   }
 
   /// Geometry-aware parse for the receipt OCR path (#2848, rewritten by
@@ -253,4 +255,22 @@ class ReceiptParser {
       value: value,
     );
   }
+}
+
+// Only repair amounts on labelled rows. Keep original fiscal fields,
+// override input and the complete OCR transcript intact.
+final _amountLabel = RegExp(
+  r'\b(total|betrag|montant|volume|liter|litres?|preis|prix|price|eur|gbp|l)\b|[€£]',
+  caseSensitive: false,
+);
+final _amountToken = RegExp(
+  r'(?<![a-zA-Z0-9.,/])([0-9OoISB]{1,4})[ \u00a0]*([.,])[ \u00a0]*([0-9OoISB]{2,3})(?![0-9.,/])',
+);
+String _repairAmount(String line) {
+  if (!_amountLabel.hasMatch(line)) return line;
+  return line.replaceAllMapped(_amountToken, (match) {
+    final raw = match.group(0)!;
+    if (!raw.contains(RegExp(r'\d'))) return raw;
+    return rewriteDigitLookalikes('${match[1]}${match[2]}${match[3]}');
+  });
 }
