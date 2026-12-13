@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import '../../../../core/logging/app_log.dart';
 import '../../../../core/logging/error_logger.dart';
 import '../protocol/diagnostics/diagnostic_health_plan.dart';
+import '../protocol/diagnostics/dtc_decoder.dart';
 import '../../domain/pid_scheduler.dart';
 import '../diagnostics/obd2_diagnostic_trace.dart';
 
@@ -52,6 +53,9 @@ class TripFullDiagnostics {
   final Map<String, int> _noData = {};
   final Set<String> _subscribed = {};
 
+  // The richer identity/freeze-frame scan takes exclusive adapter time.
+  bool get liveOnly => _header['liveOnly'] == true;
+
   /// The open trace, or null before [begin] / after [end] / when the file
   /// could not be created.
   Obd2DiagnosticTrace? get trace => _trace;
@@ -81,6 +85,7 @@ class TripFullDiagnostics {
   /// which limits the plan to the named health set). Idempotent across
   /// the engine-off → engine-on start path.
   void subscribe(PidScheduler scheduler, {bool Function(int pid)? advertised}) {
+    if (liveOnly && _trace == null) return;
     final others = scheduler.subscribedCommands.difference(_subscribed);
     final plan = buildDiagnosticHealthPlan(
       alreadyPolled: others,
@@ -104,6 +109,32 @@ class TripFullDiagnostics {
     });
   }
 
+  String? _lastFrameCode;
+
+  // Retrieve frame zero only when its DTC changes. A one-shot subscription
+  // shares the scheduler budget with the sweep and never pauses live PIDs.
+  void _readFaultFrame(PidScheduler scheduler, String reply) {
+    const query = '020200';
+    if (!isCompleteDtcReply(query, reply)) return;
+    final code = decodeDtcReply(query, reply).firstOrNull;
+    if (code == _lastFrameCode) return;
+    _lastFrameCode = code;
+    if (code == null) return;
+    _trace?.mark('freeze-frame', {'code': code});
+    for (final command in kDiagnosticSnapshotCommands) {
+      if (!command.startsWith('02') || command == query ||
+          scheduler.subscribedCommands.contains(command)) {
+        continue;
+      }
+      scheduler.subscribe(
+        command,
+        ScheduledPid(hz: DiagnosticHealthRates.dtc,
+            priority: PidPriority.low, tier: PidTier.diagnosticSweep),
+        (_) => scheduler.unsubscribe(command),
+      );
+    }
+  }
+
   void _onReply(PidScheduler scheduler, String command, String reply) {
     final upper = reply.toUpperCase();
     final empty = upper.contains('NO DATA') ||
@@ -111,6 +142,7 @@ class TripFullDiagnostics {
         upper.trim() == '?' ||
         upper.contains('UNABLE TO CONNECT');
     if (!empty) {
+      if (command == '020200') _readFaultFrame(scheduler, reply);
       _noData[command] = 0;
       return;
     }
@@ -136,7 +168,7 @@ class TripFullDiagnostics {
     Duration budget = const Duration(seconds: 8),
     DateTime Function() now = DateTime.now,
   }) async {
-    if (_trace == null) return;
+    if (_trace == null || liveOnly) return;
     _trace!.mark('snapshot-$phase');
     final deadline = now().add(budget);
     var failures = 0;

@@ -362,7 +362,7 @@ void main() {
     // #4548/#4549/#4550 — 2501 → 2532: the opt-in full diagnostic
     // recording (one owned `TripFullDiagnostics` collaborator); the quiet
     // window became one shared `_quietWindow` for protocol work + snapshot.
-    'lib/features/obd2/data/session/trip_recording_controller.dart': 2532,
+    'lib/features/obd2/data/session/trip_recording_controller.dart': 2529,
     // #4035 — 1 541 → 1 517: the pure ELM AT grammar (the `ATI` command,
     // the firmware-string parse, the reset-command test) left the library.
     // #4315 — 1 517 → 1 368: the dead pull fuel-rate entry point, the
