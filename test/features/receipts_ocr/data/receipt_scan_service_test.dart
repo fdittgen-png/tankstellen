@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -83,6 +84,8 @@ class _FakeEngine extends OcrTextEngine {
   final String textToReturn;
   int recognizeCalls = 0;
   int disposeCalls = 0;
+  final started = Completer<String>();
+  Completer<void>? gate;
 
   @override
   Future<OcrTextResult?> recognize(
@@ -91,6 +94,8 @@ class _FakeEngine extends OcrTextEngine {
     List<String> languages = const [],
   }) async {
     recognizeCalls++;
+    if (!started.isCompleted) started.complete(imagePath);
+    await gate?.future;
     return (text: textToReturn, blocks: const <RecognizedTextBlock>[]);
   }
 
@@ -132,7 +137,7 @@ class _StubReceiptParser extends ReceiptParser {
 Future<_TempCapture> _createTempCapture() async {
   final dir = await Directory.systemTemp.createTemp('receipt_scan_test_');
   final file = File('${dir.path}${Platform.pathSeparator}capture.jpg');
-  await file.writeAsBytes(<int>[0xFF, 0xD8, 0xFF, 0xD9]); // minimal jpeg bytes
+  await file.writeAsBytes(img.encodeJpg(img.Image(width: 32, height: 16))); // minimal jpeg bytes
   return _TempCapture(path: file.path, dir: dir);
 }
 
@@ -164,6 +169,58 @@ void main() {
         recognizer: recognizer,
         parser: parser,
       );
+    });
+
+    test('repairs spaced amounts without mistaking a date for a total', () {
+      const parser = ReceiptParser();
+      final result = parser.parse('VOLUME 4O , OO L\nTOTAL 7O . OO EUR');
+      expect(result.liters, 40);
+      expect(result.totalCost, 70);
+      expect(parser.parse('DATE 12.12.2026').totalCost, isNull);
+    });
+
+    test('invalid and oversized shared files never reach native OCR', () async {
+      final capture = await _createTempCapture();
+      addTearDown(() => capture.dir.delete(recursive: true));
+      final file = File(capture.path);
+      await file.writeAsBytes([1, 2, 3]);
+      expect(await service.parseReceiptImage(file.path), isNull);
+      expect(file.existsSync(), isTrue);
+      final handle = await file.open(mode: FileMode.write);
+      await handle.truncate(17 * 1024 * 1024);
+      await handle.close();
+      expect(await service.parseReceiptImage(file.path), isNull);
+      expect(recognizer.processCalls, 0);
+    });
+
+    test('blank recognition preserves shared input for manual entry', () async {
+      final capture = await _createTempCapture();
+      addTearDown(() => capture.dir.delete(recursive: true));
+      final engine = _FakeEngine('  ');
+      final scanner = ReceiptScanService(engineFactory: () => engine);
+      expect(await scanner.parseReceiptImage(capture.path), isNull);
+      expect(engine.disposeCalls, 1);
+      expect(File(capture.path).existsSync(), isTrue);
+    });
+
+    test('overlap and disposal leave active recognition intact until cleanup', () async {
+      final capture = await _createTempCapture();
+      addTearDown(() => capture.dir.delete(recursive: true));
+      final engine = _FakeEngine('TOTAL 70.00')..gate = Completer<void>();
+      final scanner = ReceiptScanService(engine: engine);
+      final first = scanner.parseReceiptImage(capture.path);
+      final copy = await engine.started.future;
+      expect(copy, isNot(capture.path));
+      expect(await scanner.parseReceiptImage(capture.path), isNull);
+      scanner.dispose();
+      expect(engine.disposeCalls, 0);
+      engine.gate!.complete();
+      expect(await first, isNull);
+      scanner.dispose();
+      expect(engine.disposeCalls, 1);
+      expect(engine.recognizeCalls, 1);
+      expect(File(copy).existsSync(), isFalse);
+      expect(File(capture.path).existsSync(), isTrue);
     });
 
     test('returns null when user cancels the camera', () async {

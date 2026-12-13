@@ -85,7 +85,7 @@ class ShellBottomBar extends ConsumerWidget {
     // from the ShapeBorder path), so no separate upward shadow painter is
     // needed.
     final bar = Material(
-      color: theme.colorScheme.surfaceContainerHighest,
+      color: theme.colorScheme.surface,
       elevation: theme.brightness == Brightness.dark ? 3 : 1,
       shadowColor: theme.brightness == Brightness.dark
           ? Colors.black.withValues(alpha: 0.3)
@@ -308,6 +308,9 @@ class ShellBottomBar extends ConsumerWidget {
     final width = MediaQuery.sizeOf(context).width;
     final showLabel = !isLandscape && (selected || width >= 360);
 
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : kThemeAnimationDuration;
     final inkWell = InkWell(
       onTap: () => onTap(i),
       splashColor: theme.colorScheme.primary.withValues(alpha: 0.1),
@@ -315,19 +318,28 @@ class ShellBottomBar extends ConsumerWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          ShellBounceIcon(
+          AnimatedContainer(
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            width: kMinInteractiveDimension,
+            decoration: ShapeDecoration(
+              shape: const StadiumBorder(),
+              color: selected ? theme.colorScheme.primaryContainer : Colors.transparent,
+            ),
+            child: ShellBounceIcon(
             controller: controller,
             selected: selected,
             icon: selected ? item.filledIcon : item.outlinedIcon,
             iconSize: iconSize,
             color: selected
-                ? theme.colorScheme.primary
+                ? theme.colorScheme.onPrimaryContainer
                 : theme.colorScheme.onSurfaceVariant,
+            ),
           ),
           if (showLabel) ...[
             const SizedBox(height: 2),
             AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 200),
+              duration: duration,
               style: (theme.textTheme.labelMedium ?? const TextStyle())
                   .copyWith(
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w400,

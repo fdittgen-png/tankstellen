@@ -19,7 +19,9 @@ include: package:flutter_lints/flutter.yaml
 # requires analyzer ^9, so the custom_lint route is unresolvable here.
 plugins:
   riverpod_lint:
-    version: 3.1.3
+    # Native plugins resolve in their own SDK environment. The build_runner
+    # dependency graph in pubspec.yaml remains independently pinned.
+    version: 3.1.8
     # #3272 — the four warning-level rules disabled at adoption (#3159)
     # are re-enabled; the burn-down landed: the `ref.keepAlive()`
     # rebuild-throttle pattern is gone from the codebase, the pre-init

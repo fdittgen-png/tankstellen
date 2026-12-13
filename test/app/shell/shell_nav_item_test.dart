@@ -18,6 +18,21 @@ import 'package:tankstellen/app/shell/shell_nav_item.dart';
 /// in those landmarks, and confirm the inner `Icon` reflects the
 /// supplied IconData/size/color.
 void main() {
+  testWidgets('reduced motion keeps the selected glyph still', (tester) async {
+    final controller = AnimationController(vsync: tester, value: 0.4);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: ShellBounceIcon(controller: controller, selected: true,
+            icon: Icons.search, iconSize: 24, color: Colors.green),
+      ),
+    ));
+    expect(find.byIcon(Icons.search), findsOneWidget);
+    expect(find.descendant(of: find.byType(ShellBounceIcon),
+        matching: find.byType(Transform)), findsNothing);
+  });
+
   group('ShellNavItem', () {
     test('stores constructor params on the matching fields', () {
       const item = ShellNavItem(

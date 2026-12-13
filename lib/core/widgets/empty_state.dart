@@ -25,11 +25,8 @@ class EmptyState extends StatelessWidget {
   /// the action without depending on its label.
   final Key? actionKey;
 
-  /// When true, anchor icon+title+subtitle in the top third of the
-  /// viewport and pin the CTA near the bottom. Used by the consumption
-  /// and favorites empty states (#1539) where the centred default left
-  /// a large visual void on a fresh install. Requires a parent that
-  /// hands the widget a bounded height (Expanded / TabBarView).
+  /// Bias the whole group upward on spacious screens. Keep the action
+  /// adjacent to its explanation and scroll together on short displays.
   final bool topBiased;
 
   const EmptyState({
@@ -53,12 +50,21 @@ class EmptyState extends StatelessWidget {
     final body = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: iconSize, color: colorScheme.outline),
+        DecoratedBox(
+          decoration: ShapeDecoration(
+            color: colorScheme.primaryContainer,
+            shape: const CircleBorder(),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Icon(icon, size: iconSize, color: colorScheme.onPrimaryContainer),
+          ),
+        ),
         const SizedBox(height: 16),
         Text(
           title,
-          style: theme.textTheme.titleMedium?.copyWith(
-            color: colorScheme.onSurfaceVariant,
+          style: theme.textTheme.titleLarge?.copyWith(
+            color: colorScheme.onSurface,
           ),
           textAlign: TextAlign.center,
         ),
@@ -85,34 +91,35 @@ class EmptyState extends StatelessWidget {
           )
         : null;
 
-    if (topBiased) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-        child: Column(
-          children: [
-            const Spacer(flex: 2),
-            body,
-            const Spacer(flex: 5),
-            ?cta,
-          ],
+    // A scrollable fallback keeps the action reachable on split screens
+    // and at large text sizes, including when a parent is already a list.
+    return LayoutBuilder(builder: (context, constraints) {
+      final height = constraints.hasBoundedHeight ? constraints.maxHeight : 0.0;
+      return SingleChildScrollView(
+        primary: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: height),
+          child: Align(
+            alignment: topBiased ? const Alignment(0, -0.4) : Alignment.center,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    body,
+                    if (cta != null) ...[
+                      SizedBox(height: topBiased ? 32 : 20),
+                      cta,
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       );
-    }
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            body,
-            if (cta != null) ...[
-              const SizedBox(height: 24),
-              cta,
-            ],
-          ],
-        ),
-      ),
-    );
+    });
   }
 }

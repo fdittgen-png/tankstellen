@@ -99,7 +99,24 @@ class ReceiptScanService {
     String? brand,
     OcrTraceRecorder? trace,
   }) =>
-      RunScope.run('ocr', () => _scanReceiptImpl(country: country, brand: brand, trace: trace));
+      _run(() => _scanReceiptImpl(country: country, brand: brand, trace: trace));
+
+  bool _busy = false;
+  bool _disposed = false;
+  bool _cancelled = false;
+  bool get cancelled => _cancelled;
+
+  Future<ReceiptScanOutcome?> _run(Future<ReceiptScanOutcome?> Function() scan) async {
+    if (_busy || _disposed) return null;
+    _busy = true;
+    _cancelled = false;
+    try {
+      return await RunScope.run('ocr', scan);
+    } finally {
+      _busy = false;
+      if (_disposed) dispose();
+    }
+  }
 
   Future<ReceiptScanOutcome?> _scanReceiptImpl({
     String? country,
@@ -108,24 +125,30 @@ class ReceiptScanService {
   }) async {
     trace?.input(country: country, brand: brand);
     final capture = await _capture();
-    if (capture == null) return null;
-    return parseReceiptImage(
-      capture,
-      country: country,
-      brand: brand,
-      trace: trace,
-    );
+    if (capture == null) {
+      _cancelled = true;
+      return null;
+    }
+    ReceiptScanOutcome? outcome;
+    try {
+      if (!_disposed) {
+        outcome = await _parse(capture, country: country, brand: brand, trace: trace);
+      }
+      return outcome;
+    } finally {
+      if (outcome == null) await _tryDelete(capture);
+    }
   }
 
-  /// Runs OCR + parsing on an already-captured receipt photo at [path].
-  ///
-  /// The capture-owning analogue of [scanReceipt]: the in-app OCR
-  /// tester (#2518) and any future caller that already holds the
-  /// image hand the path here instead of reopening the camera. The photo
-  /// is NOT deleted on success (same #713 bad-scan-report policy); it is
-  /// deleted only when OCR recognises no text. Returns null when OCR
-  /// recognises nothing.
+  /// A shared image belongs to the caller, including on failure.
   Future<ReceiptScanOutcome?> parseReceiptImage(
+    String path, {
+    String? country,
+    String? brand,
+    OcrTraceRecorder? trace,
+  }) => _run(() => _parse(path, country: country, brand: brand, trace: trace));
+
+  Future<ReceiptScanOutcome?> _parse(
     String path, {
     String? country,
     String? brand,
@@ -143,13 +166,13 @@ class ReceiptScanService {
       // next scan lazily creates a fresh engine.
       _releaseOwnedEngine();
     }
-    if (recognised == null) {
-      await _tryDelete(path);
+    if (_disposed || recognised == null || recognised.text.trim().isEmpty) {
       return null;
     }
     OcrLocaleProfile? profile;
     if (country != null) {
       await _ocrConfig.load();
+      if (_disposed) return null;
       profile = _ocrConfig.profileFor(country);
     }
     // #2848 — pass ML Kit's block geometry to the parser so a fuel-station
@@ -170,7 +193,7 @@ class ReceiptScanService {
       // #3766 — bound BOTH dimensions (maxWidth alone left a portrait
       // shot at 1920×2560). 1920 keeps the on-disk capture sharp enough
       // for the bad-scan report; the OCR temp copy is downscaled further
-      // to [kReceiptOcrMaxDimension] in [_writeUprightCopy].
+      // to [kReceiptOcrMaxDimension] in the worker.
       maxWidth: 1920,
       maxHeight: 1920,
       imageQuality: 85,
@@ -204,39 +227,40 @@ class ReceiptScanService {
   /// recognizer, and returns the raw [RecognizedText]. Returns null
   /// on any decode/recognize error (logged).
   Future<OcrTextResult?> _recogniseRaw(String path) async {
-    String? uprightTemp;
+    Directory? workspace;
     try {
-      uprightTemp = await _writeUprightCopy(path);
-      // #3052 — recognition is delegated to the platform engine (iOS Vision /
-      // Android ML Kit); the EXIF-upright + downscale preprocessing above
-      // is engine-agnostic. #3766 — the engine is created lazily here so
-      // an owned (non-injected) engine only exists while a scan runs.
+      final bytes = await compute(_prepareFile, path);
+      if (bytes == null || _disposed) return null;
+      workspace = await Directory.systemTemp.createTemp('receipt-');
+      final copy = await File('${workspace.path}/scan.jpg').writeAsBytes(bytes);
+      if (_disposed) return null;
       final engine = _engine ??= _engineFactory();
-      return await engine.recognize(uprightTemp ?? path);
+      return await engine.recognize(copy.path);
     } catch (e, st) {
       unawaited(errorLogger.log(ErrorLayer.storage, e, st,
           context: const {'where': 'OCR scan failed'}));
       return null;
     } finally {
-      if (uprightTemp != null) await _tryDelete(uprightTemp);
+      if (workspace != null) {
+        try {
+          await workspace.delete(recursive: true);
+        } catch (e, st) {
+          unawaited(errorLogger.log(ErrorLayer.storage, e, st,
+              context: const {'where': 'OCR temporary directory cleanup'}));
+        }
+      }
     }
   }
 
-  /// Decodes the JPEG at [path], bakes its EXIF orientation into the
-  /// pixels, and writes the upright result to a sibling temp file —
-  /// returns that temp path, or null when the image cannot be decoded
-  /// (the caller then OCRs the original unchanged).
-  Future<String?> _writeUprightCopy(String path) async {
+  static Future<Uint8List?> _prepareFile(String path) async {
+    const maxBytes = 16 * 1024 * 1024;
+    final file = await File(path).open();
     try {
-      final bytes = await File(path).readAsBytes();
-      final upright = bakeImageOrientation(bytes);
-      if (upright == null) return null;
-      final tempPath = '$path.upright.jpg';
-      await File(tempPath).writeAsBytes(upright);
-      return tempPath;
-    } catch (e, st) {
-      unawaited(errorLogger.log(ErrorLayer.storage, e, st, context: const {'where': 'OCR orientation-bake failed'}));
-      return null;
+      final size = await file.length();
+      if (size <= 0 || size > maxBytes) return null;
+      return prepareReceiptImageForOcr(await file.read(size));
+    } finally {
+      await file.close();
     }
   }
 
@@ -264,6 +288,8 @@ class ReceiptScanService {
   }
 
   void dispose() {
+    _disposed = true;
+    if (_busy) return;
     _engine?.dispose();
     _engine = null;
   }

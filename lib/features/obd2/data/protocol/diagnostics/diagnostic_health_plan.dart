@@ -54,6 +54,9 @@ abstract final class DiagnosticHealthRates {
 
 /// The named Mode 01 health set, by rate.
 const Map<int, double> kDiagnosticHealthPids = {
+  0x04: DiagnosticHealthRates.medium, // calculated engine load
+  0x05: DiagnosticHealthRates.slow, // coolant temperature
+  0x5C: DiagnosticHealthRates.slow, // oil temperature
   0x42: DiagnosticHealthRates.fast, // control-module voltage
   0xA4: DiagnosticHealthRates.fast, // transmission actual gear
   0x06: DiagnosticHealthRates.medium, // STFT bank 1
@@ -97,8 +100,8 @@ const Map<int, double> kDiagnosticHealthPids = {
   0x54: DiagnosticHealthRates.slow, // EVAP vapour pressure (wide)
 };
 
-/// The trouble-code requests polled continuously (stored, pending).
-const List<String> kDiagnosticDtcCommands = ['03', '07'];
+/// Stored, pending and permanent faults plus the stored freeze-frame DTC.
+const List<String> kDiagnosticDtcCommands = ['03', '07', '0A', '020200'];
 
 /// The supported-PID bitmap PIDs themselves (0x00, 0x20, …) — never
 /// polled as data.
@@ -132,7 +135,9 @@ List<DiagnosticHealthCommand> buildDiagnosticHealthPlan({
     }
   }
   if (advertised != null) {
-    for (var pid = 0x01; pid <= 0xC4; pid++) {
+    // The resolver probes through 01C0. Its final data bit is PID DF.
+    const lastDataPid = 0xDF;
+    for (var pid = 0x01; pid <= lastDataPid; pid++) {
       if (_isBitmapPid(pid) || kDiagnosticHealthPids.containsKey(pid)) {
         continue;
       }
