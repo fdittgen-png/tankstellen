@@ -62,12 +62,12 @@ class ShellBounceIcon extends StatelessWidget {
         weight: 40,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: 1.25, end: 0.95)
+        tween: Tween(begin: 1.25, end: 0.98)
             .chain(CurveTween(curve: Curves.easeInOut)),
         weight: 30,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: 0.95, end: 1.0)
+        tween: Tween(begin: 0.98, end: 1.0)
             .chain(CurveTween(curve: Curves.easeOut)),
         weight: 30,
       ),

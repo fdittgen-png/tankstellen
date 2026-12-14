@@ -76,7 +76,7 @@ class ConsumptionStatTile extends StatelessWidget {
               child: Text(
                 label,
                 style: AppText.label(context),
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -84,10 +84,10 @@ class ConsumptionStatTile extends StatelessWidget {
         ),
         const SizedBox(height: Spacing.xs),
         Align(
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: Text(
               value,
               softWrap: false,

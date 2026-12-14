@@ -339,7 +339,10 @@ void main() {
       await tester.tap(find.byType(TankLevelCard));
       await tester.pumpAndSettle();
 
-      expect(find.text('Trips since last fill-up'), findsOneWidget);
+      final title = find.text('Trips since last fill-up');
+      expect(title, findsOneWidget);
+      final page = Theme.of(tester.element(find.byType(TankLevelCard)));
+      expect(tester.widget<Text>(title).style?.color, page.colorScheme.onSurface);
     });
   });
 

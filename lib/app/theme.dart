@@ -5,24 +5,19 @@ import 'package:flex_color_scheme/flex_color_scheme.dart';
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_radius.dart';
+import '../core/theme/spark_palette.dart';
 import '../core/theme/spacing.dart';
 import '../core/theme/shell_metrics.dart';
 
-/// Calm forest-green palette (#1757) — the app's professional default
-/// look, drawn from the green-shield app icon (`#2E7D32`).
-///
-/// Muted, natural greens with no electric blue; the old bright
-/// `bahamaBlue` scheme read as far too intense. Surfaces are softly
-/// green-tinted off-white (see [AppTheme.light]'s `blendLevel`) so the
-/// app feels calm and low-contrast while staying legible.
+/// Petrol anchors actions, lime marks the current selection.
 const FlexSchemeColor _forestGreen = FlexSchemeColor(
-  primary: Color(0xFF006B50),
-  primaryContainer: Color(0xFFAAF4D5),
-  secondary: Color(0xFF385F61),
-  secondaryContainer: Color(0xFFD2EAE8),
+  primary: SparkPalette.petrol,
+  primaryContainer: SparkPalette.lime,
+  secondary: Color(0xFF306863),
+  secondaryContainer: Color(0xFFDDF2EB),
   tertiary: Color(0xFF845310),
   tertiaryContainer: Color(0xFFFFDEB1),
-  appBarColor: Color(0xFFD2EAE8),
+  appBarColor: Color(0xFFDDF2EB),
   error: Color(0xFFB3261E),
 );
 
@@ -57,14 +52,46 @@ class AppTheme {
   /// `PanelCard` still keeps the page gutter and the card-to-card beat.
   /// Elevation stays per-theme (#2488) because `SectionCard` reads it.
   static ThemeData _polish(ThemeData theme) {
-    final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final cs = dark
+        ? theme.colorScheme.copyWith(
+            primary: const Color(0xFF86F1C0),
+            onPrimary: const Color(0xFF00352F),
+            primaryContainer: const Color(0xFF245949),
+            onPrimaryContainer: const Color(0xFFE0FFB1),
+            surface: const Color(0xFF071F24),
+            surfaceContainerLowest: const Color(0xFF031419),
+            surfaceContainerLow: const Color(0xFF0B2B30),
+            surfaceContainer: const Color(0xFF103338),
+            surfaceContainerHigh: const Color(0xFF153D41),
+            surfaceContainerHighest: const Color(0xFF1B4548),
+            onSurface: const Color(0xFFF2FFFB),
+            onSurfaceVariant: const Color(0xFFBBD5D2),
+            outlineVariant: const Color(0xFF416465),
+          )
+        : theme.colorScheme;
+    final action = dark ? SparkPalette.lime : cs.primary;
+    final ink = dark ? SparkPalette.ink : cs.onPrimary;
+    final shape = RoundedRectangleBorder(borderRadius: AppRadius.lg);
     final type = theme.textTheme;
     final heading = type.titleLarge?.copyWith(
       fontWeight: FontWeight.w700,
-      letterSpacing: -0.45,
+      letterSpacing: -0.65,
     );
     return theme.copyWith(
+      colorScheme: cs,
+      scaffoldBackgroundColor:
+          dark ? cs.surfaceContainerLowest : theme.scaffoldBackgroundColor,
+      floatingActionButtonTheme: theme.floatingActionButtonTheme.copyWith(
+        backgroundColor: action,
+        foregroundColor: ink,
+        elevation: 2,
+        shape: shape,
+        extendedTextStyle: type.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+      ),
       textTheme: type.copyWith(
+        displaySmall: type.displaySmall?.copyWith(letterSpacing: -1.1),
+        labelSmall: type.labelSmall?.copyWith(letterSpacing: 0.15),
         titleLarge: heading,
         titleMedium: type.titleMedium?.copyWith(fontWeight: FontWeight.w600),
         headlineSmall: type.headlineSmall?.copyWith(
@@ -92,9 +119,17 @@ class AppTheme {
         iconColor: cs.onSurfaceVariant,
       ),
       filledButtonTheme: FilledButtonThemeData(
-        style: theme.filledButtonTheme.style?.copyWith(
+        style: (theme.filledButtonTheme.style ?? const ButtonStyle()).copyWith(
+          backgroundColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.disabled)
+                  ? cs.onSurface.withValues(alpha: 0.12)
+                  : action),
+          foregroundColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.disabled)
+                  ? cs.onSurface.withValues(alpha: 0.38)
+                  : ink),
           minimumSize: const WidgetStatePropertyAll(Size(64, kMinInteractiveDimension)),
-          shape: const WidgetStatePropertyAll(StadiumBorder()),
+          shape: WidgetStatePropertyAll(shape),
         ),
       ),
       inputDecorationTheme: theme.inputDecorationTheme.copyWith(
@@ -113,6 +148,9 @@ class AppTheme {
       // explicitly since they do not read the theme's.
       appBarTheme: theme.appBarTheme.copyWith(
         toolbarHeight: kAppToolbarHeight,
+        backgroundColor: dark ? cs.surfaceContainerLowest : theme.appBarTheme.backgroundColor,
+        foregroundColor: dark ? cs.onSurface : theme.appBarTheme.foregroundColor,
+        surfaceTintColor: Colors.transparent,
         titleTextStyle: heading?.copyWith(color: theme.appBarTheme.foregroundColor ?? cs.onSurface),
         elevation: 0,
         scrolledUnderElevation: 1,
@@ -120,7 +158,12 @@ class AppTheme {
       snackBarTheme: theme.snackBarTheme.copyWith(
         behavior: SnackBarBehavior.floating,
       ),
-      cardTheme: theme.cardTheme.copyWith(margin: Spacing.surfaceMargin),
+      cardTheme: theme.cardTheme.copyWith(
+        margin: Spacing.surfaceMargin,
+        color: cs.surfaceContainerLow,
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.xl),
+        surfaceTintColor: Colors.transparent,
+      ),
       chipTheme: theme.chipTheme.copyWith(
         backgroundColor: cs.surface,
         selectedColor: cs.primaryContainer,
@@ -157,7 +200,7 @@ class AppTheme {
     return _polish(FlexThemeData.light(
       colors: _forestGreen,
       surfaceMode: FlexSurfaceMode.levelSurfacesLowScaffold,
-      blendLevel: 8,
+      blendLevel: 5,
       subThemesData: const FlexSubThemesData(
         blendOnLevel: 10,
         blendOnColors: false,

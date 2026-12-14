@@ -62,6 +62,7 @@ class StationCardShell extends StatelessWidget {
   /// #4094 — the one row allowed to float. Elevation is the whole
   /// signal, so it costs no colour.
   final bool selected;
+  final bool highlighted;
 
   /// #4094 — draw the hairline that divides this row from the next.
   /// Suppressed on the last row of a list, and on a [selected] row,
@@ -75,6 +76,7 @@ class StationCardShell extends StatelessWidget {
     this.stripeWidth = 4,
     this.onTap,
     this.selected = false,
+    this.highlighted = false,
     this.separator = true,
   });
 
@@ -85,7 +87,14 @@ class StationCardShell extends StatelessWidget {
       margin: Spacing.listCardMargin,
       clipBehavior: Clip.antiAlias,
       elevation: selected ? 2 : 0,
-      color: selected ? scheme.surfaceContainerHigh : Colors.transparent,
+      color: selected
+          ? scheme.surfaceContainerHigh
+          : highlighted
+              ? Color.alphaBlend(
+                  scheme.primaryContainer.withValues(alpha: 0.40),
+                  scheme.surface,
+                )
+              : Colors.transparent,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: AppRadius.lg),
       child: InkWell(

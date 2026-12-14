@@ -21,6 +21,7 @@ import '../../domain/entities/consumption_stats.dart';
 import '../../domain/entities/fill_up.dart';
 import '../../providers/consumption_providers.dart';
 import 'consumption_stats_card.dart';
+import 'pump_trend.dart';
 import 'savings_card.dart';
 import 'settle_fill_up_sheet.dart';
 import 'edit_correction_fill_up_sheet.dart';
@@ -37,12 +38,14 @@ class FuelTab extends ConsumerWidget {
   final List<FillUp> fillUps;
   final ConsumptionStats stats;
   final AppLocalizations l;
+  final bool docked;
 
   const FuelTab({
     super.key,
     required this.fillUps,
     required this.stats,
     required this.l,
+    this.docked = false,
   });
 
   @override
@@ -55,17 +58,8 @@ class FuelTab extends ConsumerWidget {
         topBiased: true,
       );
     }
-    // #2494 — clears the floating add-fill-up FAB hosted by PageScaffold.
-    // The Scaffold lifts the FAB clear of the system inset, so we must NOT
-    // add `viewPadding.bottom` on top of the shared clearance constant.
-    // #3903 — an explicit `padding:` makes the ListView DROP the
-    // MediaQuery safe-area padding it would otherwise add itself, while
-    // the Scaffold still lifts the FAB by that inset — so the extended
-    // FAB overlapped the last rows wherever `padding.bottom` is non-zero
-    // (nav-rail layouts, gesture bars). Re-add exactly the consumed
-    // `MediaQuery.padding` (not `viewPadding`) so the clearance stays
-    // FAB height + margins above the FAB's real position.
-    final bottomInset = shellScrollClearance(context); // #4096
+    // A dock already reserves its own height and bottom safe area.
+    final bottomInset = docked ? 8.0 : shellScrollClearance(context);
 
     final headerChildren = <Widget>[
       HelpBanner(
@@ -79,6 +73,7 @@ class FuelTab extends ConsumerWidget {
       const TankLevelCard(),
       ConsumptionStatsCard(
         stats: stats,
+        trend: PumpTrend(fills: fillUps),
         // #2698 — tapping the summary card opens the full
         // consumption-statistics detail page (month-over-month
         // comparison + evolution charts).

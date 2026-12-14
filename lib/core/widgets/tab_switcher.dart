@@ -3,6 +3,8 @@
 
 import 'package:flutter/material.dart';
 
+import '../theme/app_radius.dart';
+
 /// One canonical tab row for the app.
 ///
 /// Replaces the three hand-rolled `TabBar` implementations flagged in
@@ -63,7 +65,8 @@ class TabSwitcher extends StatelessWidget implements PreferredSizeWidget {
       fontWeight: FontWeight.w600,
     );
     return Material(
-      color: Colors.transparent,
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: AppRadius.xl,
       child: TabBar(
         controller: controller,
         isScrollable: isScrollable,
@@ -72,6 +75,13 @@ class TabSwitcher extends StatelessWidget implements PreferredSizeWidget {
         unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
         indicatorColor: theme.colorScheme.primary,
         indicatorWeight: 3,
+        dividerHeight: 0,
+        indicatorSize: TabBarIndicatorSize.tab,
+        indicatorPadding: const EdgeInsets.all(4),
+        indicator: ShapeDecoration(
+          color: theme.colorScheme.primaryContainer,
+          shape: RoundedRectangleBorder(borderRadius: AppRadius.lg),
+        ),
         labelStyle: labelStyle,
         unselectedLabelStyle: labelStyle,
         tabs: [

@@ -131,7 +131,12 @@ class TrajetRow extends StatelessWidget {
                   ),
                 )
               else
-                Icon(Icons.route, size: compact ? 18 : 24),
+                CircleAvatar(
+                  radius: compact ? 14 : 18,
+                  backgroundColor: theme.colorScheme.primaryContainer,
+                  foregroundColor: theme.colorScheme.onPrimaryContainer,
+                  child: Icon(Icons.route, size: compact ? 18 : 22),
+                ),
               SizedBox(width: compact ? 8 : 12),
               Expanded(
                 child: Column(

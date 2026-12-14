@@ -101,6 +101,11 @@ class Obd2DiagnosticsCard extends StatelessWidget {
       child: ExpansionTile(
         // Stable selector for widget tests.
         key: const Key('obd2_diagnostics_tile'),
+        leading: CircleAvatar(
+          backgroundColor: theme.colorScheme.primaryContainer,
+          foregroundColor: theme.colorScheme.onPrimaryContainer,
+          child: const Icon(Icons.monitor_heart_outlined),
+        ),
         initiallyExpanded: false,
         tilePadding: const EdgeInsets.symmetric(horizontal: 16),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -148,6 +153,7 @@ class Obd2DiagnosticsCard extends StatelessWidget {
         text,
         style: theme.textTheme.titleSmall?.copyWith(
           color: theme.colorScheme.primary,
+          fontWeight: FontWeight.w700,
         ),
       ),
     ),

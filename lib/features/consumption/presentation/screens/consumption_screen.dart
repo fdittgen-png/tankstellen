@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/navigation/app_routes.dart';
+import '../../../../core/theme/spacing.dart';
 import '../../../../core/widgets/page_scaffold.dart';
 import '../../../../core/widgets/snackbar_helper.dart';
 import '../../../../core/widgets/tab_switcher.dart';
@@ -140,9 +141,7 @@ class _ConsumptionScreenState extends ConsumerState<ConsumptionScreen>
   }
 
   /// #1901 — the Trajets destination: OBD2 trip history. #2494 — the
-  /// "Start / Resume recording" CTA now floats in the Scaffold FAB slot
-  /// ([TrajetsRecordFab]) over the list, matching the Carburant tab,
-  /// instead of the old hand-rolled in-body overlay.
+  /// Keep the main action outside the scrolling content on both pages.
   ///
   /// #2374 — computes the same vehicle-filtered trip IDs that [TrajetsTab]
   /// renders, so the AppBar map action opens [TrajetsMapScreen] with exactly
@@ -166,8 +165,8 @@ class _ConsumptionScreenState extends ConsumerState<ConsumptionScreen>
       leading: _vehiclesLeading(l),
       bodyPadding: EdgeInsets.zero,
       actions: [ConsumptionAppBarActions(tripIds: tripIds)],
-      floatingActionButton: const TrajetsRecordFab(),
-      body: TrajetsTab(vehicleId: vehicleId),
+      bottomNavigationBar: _actionDock(const TrajetsRecordFab()),
+      body: TrajetsTab(vehicleId: vehicleId, docked: true),
     );
   }
 
@@ -181,7 +180,7 @@ class _ConsumptionScreenState extends ConsumerState<ConsumptionScreen>
     final showCharging = _shouldShowCharging(activeVehicle);
     _ensureFuelChargingController(showCharging: showCharging);
 
-    final fuelView = FuelTab(fillUps: fillUps, stats: stats, l: l);
+    final fuelView = FuelTab(fillUps: fillUps, stats: stats, l: l, docked: true);
 
     // Pure-combustion vehicle: no Charging slot — render fuel directly,
     // no switcher, and the add-fill-up FAB.
@@ -191,7 +190,7 @@ class _ConsumptionScreenState extends ConsumerState<ConsumptionScreen>
         leading: _vehiclesLeading(l),
         bodyPadding: EdgeInsets.zero,
         actions: const [ConsumptionAppBarActions()],
-        floatingActionButton: _addFillUpFab(context, l),
+        bottomNavigationBar: _actionDock(_addFillUpFab(context, l)),
         body: fuelView,
       );
     }
@@ -205,9 +204,9 @@ class _ConsumptionScreenState extends ConsumerState<ConsumptionScreen>
       leading: _vehiclesLeading(l),
       bodyPadding: EdgeInsets.zero,
       actions: const [ConsumptionAppBarActions()],
-      floatingActionButton: isCharging
-          ? _addChargingFab(context, l)
-          : _addFillUpFab(context, l),
+      bottomNavigationBar: _actionDock(
+        isCharging ? _addChargingFab(context, l) : _addFillUpFab(context, l),
+      ),
       body: Column(
         children: [
           TabSwitcher(
@@ -236,6 +235,21 @@ class _ConsumptionScreenState extends ConsumerState<ConsumptionScreen>
       ),
     );
   }
+
+  // SafeArea consumes the shell's animated navigation inset exactly once.
+  Widget _actionDock(Widget action) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: Spacing.surfaceMargin,
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SizedBox(width: double.infinity, child: action),
+            ),
+          ),
+        ),
+      );
 
   Widget _addFillUpFab(BuildContext context, AppLocalizations l) =>
       FloatingActionButton.extended(

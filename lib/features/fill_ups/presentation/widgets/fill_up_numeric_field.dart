@@ -4,6 +4,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/theme/app_text.dart';
+
 /// Numeric input row used by the Add-Fill-Up form for the three required
 /// quantities: liters, total cost, and odometer reading. Each instance is
 /// a [TextFormField] with:
@@ -42,6 +44,10 @@ class FillUpNumericField extends StatelessWidget {
   Widget build(BuildContext context) {
     return TextFormField(
       controller: controller,
+      style: AppText.title(context).copyWith(
+        fontWeight: FontWeight.w700,
+        fontFeatures: const [AppText.tabularFigures],
+      ),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       inputFormatters: [
         FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),

@@ -21,10 +21,8 @@ import 'trajet_row.dart';
 ///
 /// A scrollable list of past trips from [tripHistoryListProvider],
 /// filtered to the active vehicle when one is available (otherwise every
-/// logged trip is shown). The "Start / Resume recording" FAB lives in the
-/// [PageScaffold.floatingActionButton] slot (`TrajetsRecordFab`, #2494),
-/// not in this body — so the list reserves [kFabScrollClearance] at the
-/// bottom for it.
+/// logged trip is shown). The host supplies the record action. Reserve
+/// extra clearance only when the host floats it above this list.
 ///
 /// Tap a row -> pushes `/trip/:id` (or the edit sheet for a virtual
 /// reconciliation trajet, #2444).
@@ -36,7 +34,9 @@ class TrajetsTab extends ConsumerWidget {
   /// flipped their active vehicle.
   final String? vehicleId;
 
-  const TrajetsTab({super.key, this.vehicleId});
+  final bool docked;
+
+  const TrajetsTab({super.key, this.vehicleId, this.docked = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -78,11 +78,7 @@ class TrajetsTab extends ConsumerWidget {
     // #3918 — litres re-expressed at the active vehicle's current gain.
     final monthlySummary = aggregateMonthlyInsights(filtered, DateTime.now(),
         vehicle: activeVehicle);
-    // #2494 — bottom padding clears the floating record FAB hosted by
-    // PageScaffold. The Scaffold lifts the FAB clear of the system inset,
-    // so we must NOT add `viewPadding.bottom` on top (the old hand-rolled
-    // Stack double-counted it).
-    final bottomInset = shellScrollClearance(context); // #4096
+    final bottomInset = docked ? 8.0 : shellScrollClearance(context);
 
     Widget rowFor(BuildContext context, TripHistoryEntry entry) {
       final vehicle = entry.vehicleId == null

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_text.dart';
+import '../../../../core/theme/spark_palette.dart';
+import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/spacing.dart';
 import '../../../../core/utils/unit_formatter.dart';
 import '../../../../core/widgets/primary_card.dart';
@@ -105,6 +107,21 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final mix = _mixLine(ref, AppLocalizations.of(context));
+    // Open routes above the gauge theme so sheets inherit the page palette.
+    return Theme(
+      data: SparkPalette.gauge(Theme.of(context)),
+      child: Builder(
+        builder: (gauge) => _buildGauge(
+          gauge,
+          mix,
+          () => _openDetailSheet(context, ref),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGauge(BuildContext context, String? mix, VoidCallback openDetail) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final locale = Localizations.localeOf(context).toString();
@@ -130,22 +147,30 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
     final labelStyle = AppText.label(context);
 
     return PrimaryCard(
-      onTap: () => _openDetailSheet(context, ref),
+      onTap: openDetail,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // #3950 — the card title is a muted caption; the display
           // number right under it is what the eye lands on first.
-          Text(l.tankLevelTitle, style: labelStyle),
+          Row(
+            children: [
+              Icon(Icons.local_gas_station_outlined,
+                  color: theme.colorScheme.primary, size: 20),
+              const SizedBox(width: Spacing.md),
+              Expanded(child: Text(l.tankLevelTitle, style: AppText.title(context))),
+              Icon(Icons.chevron_right, color: theme.colorScheme.onSurfaceVariant),
+            ],
+          ),
           const SizedBox(height: Spacing.sm),
           // The number and its unit never wrap or overflow: as a last
           // resort (a 320 dp phone at a large font setting) the pair
           // scales down together, keeping the one baseline.
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -178,6 +203,8 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
               key: const Key('tank_level_progress'),
               value: fraction,
               color: barColor,
+              minHeight: Spacing.md,
+              borderRadius: AppRadius.md,
             ),
           ],
           const SizedBox(height: Spacing.lg),
@@ -198,7 +225,7 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
                     )
                   : l.tankLevelRangeFormat(rangeKm.round().toString()),
               key: const Key('tank_level_range_primary'),
-              style: AppText.body(context),
+              style: AppText.title(context).copyWith(color: theme.colorScheme.primary),
             ),
           ],
           if (showLongRunContext) ...[
@@ -216,7 +243,7 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
           // consumption depends on it). The provider returns null
           // for single-fuel vehicles; an established pure tank stays
           // silent. Shell-safe (#2163) like the report card.
-          if (_mixLine(ref, l) case final mixText?) ...[
+          if (mix case final mixText?) ...[
             const SizedBox(height: Spacing.sm),
             Text(
               mixText,
