@@ -165,7 +165,10 @@ TankLevelEstimate estimateTankLevel({
   // using only receipts and odometer readings since the last full tank.
   final fullIndex = physical.indexWhere((f) => f.isFullTank);
   double? project(int limit) {
-    if (fullIndex < 0 || capacityL == null || capacityL <= 0) return null;
+    if (fullIndex < 0 || capacityL == null ||
+        !capacityL.isFinite || capacityL <= 0) {
+      return null;
+    }
     final history = fillAnchoredAvgLPer100Km(physical, maxWindows: limit);
     if (history == null) return null;
     final kmPerLiter = 100 / history.avgLPer100Km;

@@ -14,7 +14,6 @@ import '../../../core/time/app_clock.dart';
 import '../../vehicle/api.dart';
 import '../domain/services/price_baseline.dart';
 import 'consumption_providers.dart';
-import 'fuel_type_efficiency_provider.dart';
 
 /// The real [RefuelProfile], built from what the user has measured
 /// (#4089).
@@ -50,7 +49,7 @@ final realRefuelProfileProvider = Provider<RefuelProfile>((ref) {
   final consumption = ref.watch(consumptionStatsProvider).avgConsumptionL100km;
   // Already scoped to the active vehicle: a household with a diesel and
   // an E85 car has two habits, and mixing them makes both wrong.
-  final fills = ref.watch(activeVehicleFillUpsProvider);
+  final fills = pumpHistory(ref);
   final fuel = ref.watch(activeVehicleProfileProvider)?.preferredFuelType;
   final baseline = (fuel == null || fuel.isEmpty)
       ? null

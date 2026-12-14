@@ -39,10 +39,7 @@ List<FuelType> loggedFuelTypes(Ref ref) {
 @riverpod
 List<MonthlyFuelStats> monthlyFuelStatsForFuel(Ref ref, FuelType? fuel) {
   if (fuel == null) return ref.watch(monthlyFuelStatsProvider);
-  return FillUpMonthlyStatsAggregator.byMonth([
-    for (final f in pumpHistory(ref))
-      if (f.fuelType == fuel) f,
-  ]);
+  return FillUpMonthlyStatsAggregator.byMonth(pumpHistory(ref), fuel: fuel);
 }
 
 /// [consumptionStats] restricted to ONE fuel type (#3691) — null keeps
@@ -51,8 +48,5 @@ List<MonthlyFuelStats> monthlyFuelStatsForFuel(Ref ref, FuelType? fuel) {
 @riverpod
 ConsumptionStats consumptionStatsForFuel(Ref ref, FuelType? fuel) {
   if (fuel == null) return ref.watch(consumptionStatsProvider);
-  return ConsumptionStats.fromFillUps([
-    for (final f in pumpHistory(ref))
-      if (f.fuelType == fuel) f,
-  ]);
+  return FillUpMonthlyStatsAggregator.forFuel(pumpHistory(ref), fuel);
 }

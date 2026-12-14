@@ -38,6 +38,28 @@ FillUp _f({
 
 void main() {
   group('FillUpMonthlyStatsAggregator.byMonth', () {
+    test('month and grade filters cannot drop intervening fuel', () {
+      final fills = [
+        _f(id: 'a', date: DateTime(2026, 1, 25), liters: 42, cost: 60, odo: 10000),
+        _f(
+          id: 'b',
+          date: DateTime(2026, 1, 28),
+          liters: 10,
+          cost: 15,
+          odo: 10200,
+          isFullTank: false,
+          fuelType: FuelType.e5,
+        ),
+        _f(id: 'c', date: DateTime(2026, 2, 1), liters: 20, cost: 30, odo: 10500),
+      ];
+      final feb = FillUpMonthlyStatsAggregator.byMonth(fills).last.stats;
+      expect(feb.totalLiters, 20);
+      expect(feb.avgConsumptionL100km, closeTo(6, 1e-9));
+      final grade = FillUpMonthlyStatsAggregator.forFuel(fills, FuelType.e10);
+      expect(grade.totalLiters, 62);
+      expect(grade.avgConsumptionL100km, isNull);
+    });
+
     test('empty list returns empty list', () {
       expect(FillUpMonthlyStatsAggregator.byMonth(const []), isEmpty);
     });

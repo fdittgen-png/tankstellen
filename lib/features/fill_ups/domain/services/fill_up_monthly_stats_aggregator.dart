@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import '../../../../core/domain/fuel_type.dart';
 import '../entities/consumption_stats.dart';
 import '../entities/fill_up.dart';
+import 'physical_tank_windows.dart';
 
 /// One calendar month's worth of fill-up statistics (#2698).
 ///
@@ -12,7 +14,7 @@ import '../entities/fill_up.dart';
 /// fill-ups via the canonical [ConsumptionStats.fromFillUps] window
 /// walker — so litres / spend / avg price-per-litre are always present,
 /// while [ConsumptionStats.avgConsumptionL100km] / `avgCostPerKm` are
-/// non-null ONLY when a closed plein-to-plein window falls inside the
+/// non-null ONLY when a closed plein-to-plein window closes inside the
 /// month. Charts and the comparison card null-skip those metrics.
 class MonthlyFuelStats {
   /// First day of the month at 00:00 local time.
@@ -27,32 +29,59 @@ class MonthlyFuelStats {
 /// Pure aggregation of [FillUp] entries into per-month [MonthlyFuelStats]
 /// (#2698).
 ///
-/// Groups fill-ups by `DateTime(date.year, date.month)` — the same bucket
-/// idiom as `MonthlyAggregator.byMonth` — and computes each month's stat
-/// set by handing that month's slice to the EXISTING
-/// [ConsumptionStats.fromFillUps] plein-to-plein window walker. No
-/// consumption maths is re-implemented here; the per-month L/100 km only
-/// materialises when a closed window happens to fall inside one calendar
-/// month, which the comparison/charts handle by skipping nulls.
+/// Purchases belong to their receipt month. A measured interval belongs
+/// to the month it closes, even if its opening or partials were earlier.
 class FillUpMonthlyStatsAggregator {
   FillUpMonthlyStatsAggregator._();
 
-  /// Group [fillUps] by calendar month and return one [MonthlyFuelStats]
-  /// per non-empty month, sorted oldest first. Months with no fill-ups
-  /// are omitted.
-  static List<MonthlyFuelStats> byMonth(List<FillUp> fillUps) {
-    if (fillUps.isEmpty) return const [];
+  static DateTime _month(FillUp fill) => DateTime(fill.date.year, fill.date.month);
+
+  // Filtering receipts before finding full tanks could silently bridge
+  // a different grade and count its kilometres without its litres.
+  static PhysicalTankWindows _select(
+    PhysicalTankWindows history,
+    FuelType? fuel,
+    DateTime? month,
+  ) {
+    bool included(FillUp f) =>
+        (month == null || _month(f) == month) &&
+        (fuel == null || f.fuelType == fuel);
+    return PhysicalTankWindows(
+      [
+        for (final w in history.closed)
+          if (included(w.closing) &&
+              (fuel == null ||
+                  (w.opening.fuelType == fuel &&
+                      w.fills.every((f) => f.isCorrection || f.fuelType == fuel))))
+            w,
+      ],
+      history.pending.where(included).toList(),
+      history.rejections,
+    );
+  }
+
+  static ConsumptionStats forFuel(List<FillUp> fills, FuelType fuel) =>
+      ConsumptionStats.fromFillUps(
+        fills.where((f) => f.fuelType == fuel).toList(),
+        measuredWindows: _select(physicalTankWindows(fills), fuel, null),
+      );
+
+  static List<MonthlyFuelStats> byMonth(List<FillUp> fillUps, {FuelType? fuel}) {
+    final history = physicalTankWindows(fillUps);
     final buckets = <DateTime, List<FillUp>>{};
     for (final f in fillUps) {
-      final key = DateTime(f.date.year, f.date.month);
-      buckets.putIfAbsent(key, () => <FillUp>[]).add(f);
+      if (fuel != null && f.fuelType != fuel) continue;
+      buckets.putIfAbsent(_month(f), () => <FillUp>[]).add(f);
     }
     final keys = buckets.keys.toList()..sort();
     return [
       for (final k in keys)
         MonthlyFuelStats(
           month: k,
-          stats: ConsumptionStats.fromFillUps(buckets[k]!),
+          stats: ConsumptionStats.fromFillUps(
+            buckets[k]!,
+            measuredWindows: _select(history, fuel, k),
+          ),
         ),
     ];
   }
