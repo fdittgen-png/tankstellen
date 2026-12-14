@@ -500,12 +500,12 @@ abstract class _$FillUpList extends $Notifier<List<FillUp>> {
   }
 }
 
-/// Aggregated stats derived from the current fill-up list.
+/// Measured consumption for the selected vehicle.
 
 @ProviderFor(consumptionStats)
 final consumptionStatsProvider = ConsumptionStatsProvider._();
 
-/// Aggregated stats derived from the current fill-up list.
+/// Measured consumption for the selected vehicle.
 
 final class ConsumptionStatsProvider
     extends
@@ -515,7 +515,7 @@ final class ConsumptionStatsProvider
           ConsumptionStats
         >
     with $Provider<ConsumptionStats> {
-  /// Aggregated stats derived from the current fill-up list.
+  /// Measured consumption for the selected vehicle.
   ConsumptionStatsProvider._()
     : super(
         from: null,
@@ -549,7 +549,7 @@ final class ConsumptionStatsProvider
   }
 }
 
-String _$consumptionStatsHash() => r'6613eff02126b04dc046d555deafd254b7211e9b';
+String _$consumptionStatsHash() => r'1b49c46d18c99b37ea3922f7064800b691a7aba4';
 
 /// Per-fill-up eco-score — compares this tank's L/100 km to the
 /// rolling average over the last 3 same-fuel-type fill-ups.

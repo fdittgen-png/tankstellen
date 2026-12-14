@@ -21,12 +21,6 @@ enum TankLevelSource {
   obd2Sensor,
 }
 
-/// Default L/100 km used for the range estimate when the fill history
-/// has no valid tank-to-tank window yet (#3645). A defensive European
-/// fleet midpoint — honest enough for a first range figure without
-/// overstating accuracy.
-const double _defaultAvgLPer100Km = 7.0;
-
 /// Result of the tank-level computation (#1195, reworked by #3647).
 ///
 /// All values are honest: `levelL` is clamped to `[0, capacityL]` so the
@@ -56,7 +50,7 @@ class TankLevelEstimate {
   final DateTime? sensorReadAt;
 
   /// Estimated remaining range in kilometres, from the fill-anchored
-  /// LONG-RUN tank-to-tank average (#3645, up to the last 8 windows) —
+  /// LONG-RUN tank-to-tank average (all valid intervals) —
   /// recording-free by construction. Since #3764 this is the SECONDARY
   /// context figure; see [rangeKmLastInterval] / [primaryRangeKm].
   final double? rangeKm;
@@ -92,9 +86,7 @@ class TankLevelEstimate {
 
   /// The range figure the UI leads with (#3764): the last closed
   /// window's projection when one exists, else the long-run average
-  /// (which itself falls back to the fleet default inside the
-  /// estimator) — so a history without a closed interval behaves
-  /// exactly as before #3764.
+  /// when available. Without a measured interval neither is shown.
   double? get primaryRangeKm => rangeKmLastInterval ?? rangeKm;
 
   /// True when the estimator returned a real estimate rather than the
@@ -134,7 +126,7 @@ class TankLevelEstimate {
 /// most recent fill".
 ///
 /// The range estimate stays recording-free: fill-anchored tank-to-tank
-/// average (#3645), falling back to the 7.0 fleet default.
+/// average (#3645). No projection before the first measured interval.
 TankLevelEstimate estimateTankLevel({
   required VehicleProfile vehicle,
   required List<FillUp> fillUps,
@@ -169,23 +161,34 @@ TankLevelEstimate estimateTankLevel({
     sensorReadAt = null;
   }
 
-  // #3645 — range from the tank-to-tank truth (pumped litres ÷ odometer
-  // between full fills). Recording-free by construction; the trip
-  // aggregate deliberately no longer participates (#3647).
-  final avgLPer100Km =
-      fillAnchoredAvgLPer100Km(fillUps)?.avgLPer100Km ?? _defaultAvgLPer100Km;
-  final rangeKm = avgLPer100Km > 0 ? (levelL / avgLPer100Km) * 100.0 : null;
+  // The live gauge is informational. Project at the last pump stop,
+  // using only receipts and odometer readings since the last full tank.
+  final fullIndex = physical.indexWhere((f) => f.isFullTank);
+  double? project(int limit) {
+    if (fullIndex < 0 || capacityL == null ||
+        !capacityL.isFinite || capacityL <= 0) {
+      return null;
+    }
+    final history = fillAnchoredAvgLPer100Km(physical, maxWindows: limit);
+    if (history == null) return null;
+    final kmPerLiter = 100 / history.avgLPer100Km;
+    var remaining = capacityL * kmPerLiter;
+    for (var i = fullIndex - 1; i >= 0; i--) {
+      final partial = physical[i];
+      final km = partial.odometerKm - physical[i + 1].odometerKm;
+      if (!km.isFinite || km <= 0 ||
+          !partial.liters.isFinite || partial.liters <= 0) {
+        return null;
+      }
+      remaining = (remaining - km + partial.liters * kmPerLiter)
+          .clamp(0.0, capacityL * kmPerLiter)
+          .toDouble();
+    }
+    return remaining;
+  }
 
-  // #3764 — the PRIMARY range projects at the LAST closed window's
-  // consumption alone: maxWindows 1 keeps only the most recent valid
-  // plein-to-plein window, i.e. "the km this reservoir conducts at the
-  // last per-100 km consumption". Null (no closed window yet) → the UI
-  // leads with the long-run figure above, the pre-#3764 behaviour.
-  final lastWindow = fillAnchoredAvgLPer100Km(fillUps, maxWindows: 1);
-  final rangeKmLastInterval =
-      (lastWindow != null && lastWindow.avgLPer100Km > 0)
-          ? (levelL / lastWindow.avgLPer100Km) * 100.0
-          : null;
+  final rangeKm = project(physical.length);
+  final rangeKmLastInterval = project(1);
 
   return TankLevelEstimate(
     levelL: levelL,

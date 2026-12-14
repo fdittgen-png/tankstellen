@@ -50,7 +50,7 @@ final realRefuelProfileProvider = Provider<RefuelProfile>((ref) {
   final consumption = ref.watch(consumptionStatsProvider).avgConsumptionL100km;
   // Already scoped to the active vehicle: a household with a diesel and
   // an E85 car has two habits, and mixing them makes both wrong.
-  final fills = ref.watch(activeVehicleFillUpsProvider);
+  final fills = pumpHistory(ref);
   final fuel = ref.watch(activeVehicleProfileProvider)?.preferredFuelType;
   final baseline = (fuel == null || fuel.isEmpty)
       ? null

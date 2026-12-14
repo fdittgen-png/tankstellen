@@ -7,6 +7,7 @@ import '../../../core/error/guarded.dart';
 import '../../obd2/api.dart';
 import '../../vehicle/api.dart';
 import '../data/obd2_fuel_level_snapshot_store.dart';
+import '../domain/services/fill_up_vehicle_scope.dart';
 import '../domain/services/tank_level_estimator.dart';
 import 'consumption_providers.dart';
 
@@ -41,7 +42,11 @@ TankLevelEstimate tankLevel(Ref ref, String vehicleId) {
   }
 
   final allFillUps = ref.watch(fillUpListProvider);
-  final fillUps = allFillUps.where((f) => f.vehicleId == vehicleId).toList();
+  final fillUps = scopeFillUpsToVehicle(
+    allFillUps,
+    vehicle: vehicle,
+    vehicleCount: vehicles.length,
+  );
   if (fillUps.isEmpty) {
     return const TankLevelEstimate.unknown();
   }

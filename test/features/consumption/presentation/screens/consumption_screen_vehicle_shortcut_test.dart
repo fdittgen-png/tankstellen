@@ -24,13 +24,25 @@ class _FixedFillUpList extends FillUpList {
   List<FillUp> build() => const [];
 }
 
+const _dailyDriver = VehicleProfile(
+  id: 'daily-driver',
+  name: 'Daily Driver',
+  type: VehicleType.combustion,
+);
+
+class _Vehicles extends VehicleProfileList {
+  _Vehicles(this.withActiveVehicle);
+
+  final bool withActiveVehicle;
+
+  @override
+  List<VehicleProfile> build() =>
+      withActiveVehicle ? const [_dailyDriver] : const [];
+}
+
 class _OneActiveVehicle extends ActiveVehicleProfile {
   @override
-  VehicleProfile? build() => const VehicleProfile(
-    id: 'daily-driver',
-    name: 'Daily Driver',
-    type: VehicleType.combustion,
-  );
+  VehicleProfile? build() => _dailyDriver;
 }
 
 class _NoActiveVehicle extends ActiveVehicleProfile {
@@ -65,6 +77,7 @@ Future<void> _pump(
       routerConfig: router,
     ),
     overrides: [
+      vehicleProfileListProvider.overrideWith(() => _Vehicles(withActiveVehicle)),
       fillUpListProvider.overrideWith(() => _FixedFillUpList()),
       activeVehicleProfileProvider.overrideWith(
         () => withActiveVehicle ? _OneActiveVehicle() : _NoActiveVehicle(),

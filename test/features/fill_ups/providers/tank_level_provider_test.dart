@@ -137,6 +137,32 @@ void main() {
     });
   });
 
+  test('pump statistics and range share the same vehicle and receipts', () {
+    final c = _container(
+      activeVehicle: _vehicle,
+      liveLitres: 11,
+      fillUps: [
+        _fill(id: 'a', date: DateTime(2026, 1, 1), vehicleId: null)
+            .copyWith(odometerKm: 10000),
+        _fill(id: 'b', date: DateTime(2026, 1, 2), liters: 10)
+            .copyWith(odometerKm: 10200, isFullTank: false),
+        _fill(id: 'c', date: DateTime(2026, 1, 3), liters: 20)
+            .copyWith(odometerKm: 10500),
+        _fill(id: 'd', date: DateTime(2026, 1, 4))
+            .copyWith(odometerKm: 11000, isCorrection: true),
+        for (var i = 0; i < 2; i++)
+          _fill(id: 'other$i', date: DateTime(2026, 1, 5 + i), vehicleId: 'v2')
+              .copyWith(odometerKm: 20000.0 + 500 * i),
+      ],
+    );
+    final stats = c.read(consumptionStatsProvider);
+    expect(stats.fillUpCount, 3);
+    expect(stats.totalLiters, 75);
+    expect(stats.openWindowFillCount, 0);
+    expect(stats.avgConsumptionL100km, closeTo(6, 1e-9));
+    expect(c.read(tankLevelProvider('v1')).rangeKm, closeTo(5000 / 6, 1e-9));
+  });
+
   group('fill wiring', () {
     test('a malformed (oldest-first) list is defensively re-sorted — the '
         'NEWEST fill anchors', () {

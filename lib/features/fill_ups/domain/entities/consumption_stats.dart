@@ -135,7 +135,10 @@ abstract class ConsumptionStats with _$ConsumptionStats {
   /// Backward compatibility: when every fill has `isFullTank: true`
   /// and no corrections exist, the walker collapses to the legacy
   /// "skip first tank" formula and produces byte-identical numbers.
-  factory ConsumptionStats.fromFillUps(List<FillUp> fillUps) {
+  factory ConsumptionStats.fromFillUps(
+    List<FillUp> fillUps, {
+    PhysicalTankWindows? measuredWindows,
+  }) {
     if (fillUps.isEmpty) return empty;
 
     // Work on an immutable, chronologically-ordered copy so callers may
@@ -183,7 +186,7 @@ abstract class ConsumptionStats with _$ConsumptionStats {
 
     // #4469 — report, reference and stats share qualified physical windows.
     // Accounting corrections stay visible but are never pump-measured fuel.
-    final windows = physicalTankWindows(sorted);
+    final windows = measuredWindows ?? physicalTankWindows(sorted);
     final closedFills = [for (final w in windows.closed) ...w.fills];
     final physicalClosed = closedFills.where((f) => !f.isCorrection).toList();
     final closedLitersSum = windows.closed.fold(0.0, (n, w) => n + w.liters);

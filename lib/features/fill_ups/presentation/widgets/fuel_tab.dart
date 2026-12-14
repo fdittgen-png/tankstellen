@@ -17,7 +17,6 @@ import '../../../../core/widgets/page_scaffold.dart';
 import '../../../../core/widgets/snackbar_helper.dart';
 import '../../../../core/widgets/swipe_to_delete.dart';
 import '../../../../l10n/app_localizations.dart';
-import '../../../vehicle/providers/vehicle_providers.dart';
 import '../../domain/entities/consumption_stats.dart';
 import '../../domain/entities/fill_up.dart';
 import '../../providers/consumption_providers.dart';
@@ -56,7 +55,6 @@ class FuelTab extends ConsumerWidget {
         topBiased: true,
       );
     }
-    final activeVehicle = ref.watch(activeVehicleProfileProvider);
     // #2494 — clears the floating add-fill-up FAB hosted by PageScaffold.
     // The Scaffold lifts the FAB clear of the system inset, so we must NOT
     // add `viewPadding.bottom` on top of the shared clearance constant.
@@ -81,15 +79,6 @@ class FuelTab extends ConsumerWidget {
       const TankLevelCard(),
       ConsumptionStatsCard(
         stats: stats,
-        volumetricEfficiency: activeVehicle?.volumetricEfficiency,
-        // #3887 — the pump-anchored gain is the fill-up anchor now; the
-        // legacy η_v sample count still counts for profiles calibrated
-        // before it.
-        volumetricEfficiencySamples: activeVehicle == null
-            ? null
-            : (activeVehicle.pumpGainSamples > 0
-                ? activeVehicle.pumpGainSamples
-                : activeVehicle.volumetricEfficiencySamples),
         // #2698 — tapping the summary card opens the full
         // consumption-statistics detail page (month-over-month
         // comparison + evolution charts).

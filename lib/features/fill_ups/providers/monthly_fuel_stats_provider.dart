@@ -7,6 +7,7 @@ import '../../../core/domain/fuel_type.dart';
 import '../domain/entities/consumption_stats.dart';
 import '../domain/services/fill_up_monthly_stats_aggregator.dart';
 import 'consumption_providers.dart';
+import 'fuel_type_efficiency_provider.dart';
 
 part 'monthly_fuel_stats_provider.g.dart';
 
@@ -20,14 +21,14 @@ part 'monthly_fuel_stats_provider.g.dart';
 /// 975-line consumption_providers.dart stays at its file_length snapshot.
 @riverpod
 List<MonthlyFuelStats> monthlyFuelStats(Ref ref) =>
-    FillUpMonthlyStatsAggregator.byMonth(ref.watch(fillUpListProvider));
+    FillUpMonthlyStatsAggregator.byMonth(pumpHistory(ref));
 
 /// Distinct fuel types present in the fill-up list, first-seen order —
 /// drives the per-fuel filter chips on the statistics page (#3691).
 @riverpod
 List<FuelType> loggedFuelTypes(Ref ref) {
   final seen = <FuelType>[];
-  for (final f in ref.watch(fillUpListProvider)) {
+  for (final f in pumpHistory(ref)) {
     if (!seen.contains(f.fuelType)) seen.add(f.fuelType);
   }
   return seen;
@@ -39,10 +40,7 @@ List<FuelType> loggedFuelTypes(Ref ref) {
 @riverpod
 List<MonthlyFuelStats> monthlyFuelStatsForFuel(Ref ref, FuelType? fuel) {
   if (fuel == null) return ref.watch(monthlyFuelStatsProvider);
-  return FillUpMonthlyStatsAggregator.byMonth([
-    for (final f in ref.watch(fillUpListProvider))
-      if (f.fuelType == fuel) f,
-  ]);
+  return FillUpMonthlyStatsAggregator.byMonth(pumpHistory(ref), fuel: fuel);
 }
 
 /// [consumptionStats] restricted to ONE fuel type (#3691) — null keeps
@@ -51,8 +49,5 @@ List<MonthlyFuelStats> monthlyFuelStatsForFuel(Ref ref, FuelType? fuel) {
 @riverpod
 ConsumptionStats consumptionStatsForFuel(Ref ref, FuelType? fuel) {
   if (fuel == null) return ref.watch(consumptionStatsProvider);
-  return ConsumptionStats.fromFillUps([
-    for (final f in ref.watch(fillUpListProvider))
-      if (f.fuelType == fuel) f,
-  ]);
+  return FillUpMonthlyStatsAggregator.forFuel(pumpHistory(ref), fuel);
 }

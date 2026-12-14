@@ -298,7 +298,7 @@ void main() {
 
     test('a correction entry does not create a bucket of its own', () {
       // #4469 — only the physically pumped 28 L over 500 km are measured.
-      // The synthetic 2 L correction remains visible in accounting, but
+      // The synthetic 2 L correction remains in the editable ledger but
       // neither increases pump truth nor creates a measured E85 bucket.
       final c = container(
         activeVehicle:
@@ -319,7 +319,8 @@ void main() {
       expect(byFuel[FuelType.e85]?.isEstimated, isTrue);
       final stats = c.read(consumptionStatsProvider);
       expect(stats.totalLiters, 68);
-      expect(stats.correctionLitersTotal, 2);
+      expect(stats.correctionLitersTotal, 0);
+      expect(stats.avgConsumptionL100km, closeTo(5.6, 1e-9));
     });
 
     test('no baseline at all — a mix-only history without a declared fuel '

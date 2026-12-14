@@ -81,7 +81,7 @@ final class MonthlyFuelStatsProvider
   }
 }
 
-String _$monthlyFuelStatsHash() => r'2e644548f538e1e557deb474d7aee947634b1bb1';
+String _$monthlyFuelStatsHash() => r'8fd6d8f5f2ab2bb875fb3b69c7e99a83d63877f6';
 
 /// Distinct fuel types present in the fill-up list, first-seen order —
 /// drives the per-fuel filter chips on the statistics page (#3691).
@@ -130,7 +130,7 @@ final class LoggedFuelTypesProvider
   }
 }
 
-String _$loggedFuelTypesHash() => r'b48d477184482dcd25d84020c9272b5c5f688152';
+String _$loggedFuelTypesHash() => r'fd707e45a1f181cdbbb128a032558d8bd2e3d182';
 
 /// [monthlyFuelStats] restricted to ONE fuel type (#3691) — null keeps
 /// the all-fuels view. Same aggregator, filtered input, so every
@@ -208,7 +208,7 @@ final class MonthlyFuelStatsForFuelProvider
 }
 
 String _$monthlyFuelStatsForFuelHash() =>
-    r'feac90a1a661ada706063eb6ad3b5f4836406d93';
+    r'5567ce89585a709f1c390509122e3720ecc1fe3a';
 
 /// [monthlyFuelStats] restricted to ONE fuel type (#3691) — null keeps
 /// the all-fuels view. Same aggregator, filtered input, so every
@@ -311,7 +311,7 @@ final class ConsumptionStatsForFuelProvider
 }
 
 String _$consumptionStatsForFuelHash() =>
-    r'558d1a515c84db101e8c0e415cc3a9d57f542b22';
+    r'7181016b9664cf8fdf6316cf2b9f77a938a134ad';
 
 /// [consumptionStats] restricted to ONE fuel type (#3691) — null keeps
 /// the all-fuels aggregate. Feeds the header tiles and the

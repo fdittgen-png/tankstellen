@@ -34,6 +34,12 @@ List<FillUp> activeVehicleFillUps(Ref ref) {
   );
 }
 
+/// Physical receipts only. Keep reconciliation rows in the editable ledger.
+List<FillUp> pumpHistory(Ref ref) => ref
+    .watch(activeVehicleFillUpsProvider)
+    .where((fill) => !fill.isCorrection)
+    .toList(growable: false);
+
 /// Per-fuel-type efficiency comparison for the active vehicle (Epic #2881).
 ///
 /// Watches [activeVehicleFillUpsProvider] (the fill-up list scoped to the

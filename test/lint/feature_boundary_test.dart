@@ -321,7 +321,7 @@ const _featurePairBaseline = <String, int>{
   'fill_ups -> carbon': 2,
   'fill_ups -> ev': 4,
   'fill_ups -> profile': 2,
-  'fill_ups -> vehicle': 13,
+  'fill_ups -> vehicle': 12,
   'glide_coach -> feature_management': 2,
   'itinerary -> profile': 1,
   'itinerary -> route_search': 3,
