@@ -57,12 +57,12 @@ class ShellBounceIcon extends StatelessWidget {
     if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) return glyph;
     final scaleAnim = TweenSequence<double>([
       TweenSequenceItem(
-        tween: Tween(begin: 1.0, end: 1.14)
+        tween: Tween(begin: 1.0, end: 1.25)
             .chain(CurveTween(curve: Curves.easeOut)),
         weight: 40,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: 1.14, end: 0.98)
+        tween: Tween(begin: 1.25, end: 0.98)
             .chain(CurveTween(curve: Curves.easeInOut)),
         weight: 30,
       ),

@@ -29,7 +29,7 @@ abstract class AppRadius {
   static const double radiusMd = 8;
 
   /// Elevated card / sheet rounding — matches the theme `cardRadius: 12`.
-  static const double radiusLg = 14;
+  static const double radiusLg = 12;
 
   /// Dialog + bottom-sheet corner.
   static const double radiusXl = 18;
@@ -46,7 +46,7 @@ abstract class AppRadius {
   /// `BorderRadius.circular(12)` — canonical card / sheet radius.
   static BorderRadius get lg => BorderRadius.circular(radiusLg);
 
-  /// `BorderRadius.circular(16)` — dialog + bottom-sheet corner.
+  /// `BorderRadius.circular(18)` — dialog + bottom-sheet corner.
   static BorderRadius get xl => BorderRadius.circular(radiusXl);
 
   /// `BorderRadius.circular(24)` — hero surfaces.
