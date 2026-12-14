@@ -500,12 +500,12 @@ abstract class _$FillUpList extends $Notifier<List<FillUp>> {
   }
 }
 
-/// Aggregated stats derived from the current fill-up list.
+/// Measured consumption for the selected vehicle.
 
 @ProviderFor(consumptionStats)
 final consumptionStatsProvider = ConsumptionStatsProvider._();
 
-/// Aggregated stats derived from the current fill-up list.
+/// Measured consumption for the selected vehicle.
 
 final class ConsumptionStatsProvider
     extends
@@ -515,7 +515,7 @@ final class ConsumptionStatsProvider
           ConsumptionStats
         >
     with $Provider<ConsumptionStats> {
-  /// Aggregated stats derived from the current fill-up list.
+  /// Measured consumption for the selected vehicle.
   ConsumptionStatsProvider._()
     : super(
         from: null,
