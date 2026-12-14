@@ -321,7 +321,8 @@ class ShellBottomBar extends ConsumerWidget {
           AnimatedContainer(
             duration: duration,
             curve: Curves.easeOutCubic,
-            width: kMinInteractiveDimension,
+            width: selected ? kMinInteractiveDimension + 4 : kMinInteractiveDimension,
+            padding: const EdgeInsets.symmetric(vertical: 3),
             decoration: ShapeDecoration(
               shape: const StadiumBorder(),
               color: selected ? theme.colorScheme.primaryContainer : Colors.transparent,
@@ -342,7 +343,7 @@ class ShellBottomBar extends ConsumerWidget {
               duration: duration,
               style: (theme.textTheme.labelMedium ?? const TextStyle())
                   .copyWith(
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 color: selected
                     ? theme.colorScheme.primary
                     : theme.colorScheme.onSurfaceVariant,
@@ -363,7 +364,7 @@ class ShellBottomBar extends ConsumerWidget {
       button: true,
       selected: selected,
       excludeSemantics: true,
-      child: isLandscape
+      child: !showLabel
           ? Tooltip(message: item.label, child: inkWell)
           : inkWell,
     );

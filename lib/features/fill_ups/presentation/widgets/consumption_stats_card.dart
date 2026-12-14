@@ -45,6 +45,7 @@ part 'consumption_stats_card_parts.dart';
 /// title; the debug-only pump-gain chip joins it in Developer mode.
 class ConsumptionStatsCard extends ConsumerWidget {
   final ConsumptionStats stats;
+  final Widget? trend;
 
   /// Active vehicle's auto-learned η_v (#1397). When null the
   /// convergence chip is skipped — useful for tests / no-vehicle
@@ -74,6 +75,7 @@ class ConsumptionStatsCard extends ConsumerWidget {
   const ConsumptionStatsCard({
     super.key,
     required this.stats,
+    this.trend,
     this.volumetricEfficiency,
     this.volumetricEfficiencySamples,
     this.hasGpsPlusObd2Trip = true,
@@ -235,6 +237,7 @@ class ConsumptionStatsCard extends ConsumerWidget {
               ),
             ],
           ),
+          if (trend != null) trend!,
           // #4406 / #4437 F — a withheld total says why, in one line.
           if (stats.totalSpent == null) ...[
             const SizedBox(height: Spacing.sm),

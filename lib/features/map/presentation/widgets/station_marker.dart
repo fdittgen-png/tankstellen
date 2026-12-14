@@ -234,16 +234,20 @@ class StationMarkerBuilder {
           height: 1.0,
           // De-emphasized markers dim the NUMBER, not the card: a pastel
           // wash over the whole marker made the price unreadable.
-          color: pastel
-              ? scheme.onSurfaceVariant.withValues(alpha: 0.7)
-              : scheme.onSurface,
+          color: ringColor != null
+              ? scheme.onPrimaryContainer
+              : pastel
+                  ? scheme.onSurfaceVariant.withValues(alpha: 0.7)
+                  : scheme.onSurface,
         ),
       ),
     );
     return Container(
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: scheme.surface.withValues(alpha: pastel ? 0.75 : 0.96),
+        color: ringColor != null
+            ? scheme.primaryContainer
+            : scheme.surface.withValues(alpha: pastel ? 0.75 : 0.96),
         borderRadius: BorderRadius.circular(6),
         border: ringColor != null
             ? Border.all(color: ringColor, width: 2)

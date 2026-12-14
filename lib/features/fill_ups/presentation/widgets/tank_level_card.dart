@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_text.dart';
+import '../../../../core/theme/spark_palette.dart';
+import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/spacing.dart';
 import '../../../../core/utils/unit_formatter.dart';
 import '../../../../core/widgets/primary_card.dart';
@@ -61,9 +63,12 @@ class TankLevelCard extends ConsumerWidget {
       return _EmptyTankLevelCard(l: l);
     }
 
-    return _PopulatedTankLevelCard(
-      estimate: estimate,
-      vehicleId: activeVehicle.id,
+    return Theme(
+      data: SparkPalette.gauge(Theme.of(context)),
+      child: _PopulatedTankLevelCard(
+        estimate: estimate,
+        vehicleId: activeVehicle.id,
+      ),
     );
   }
 }
@@ -136,16 +141,24 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
         children: [
           // #3950 — the card title is a muted caption; the display
           // number right under it is what the eye lands on first.
-          Text(l.tankLevelTitle, style: labelStyle),
+          Row(
+            children: [
+              Icon(Icons.local_gas_station_outlined,
+                  color: theme.colorScheme.primary, size: 20),
+              const SizedBox(width: Spacing.md),
+              Expanded(child: Text(l.tankLevelTitle, style: AppText.title(context))),
+              Icon(Icons.chevron_right, color: theme.colorScheme.onSurfaceVariant),
+            ],
+          ),
           const SizedBox(height: Spacing.sm),
           // The number and its unit never wrap or overflow: as a last
           // resort (a 320 dp phone at a large font setting) the pair
           // scales down together, keeping the one baseline.
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -178,6 +191,8 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
               key: const Key('tank_level_progress'),
               value: fraction,
               color: barColor,
+              minHeight: Spacing.md,
+              borderRadius: AppRadius.md,
             ),
           ],
           const SizedBox(height: Spacing.lg),
@@ -198,7 +213,7 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
                     )
                   : l.tankLevelRangeFormat(rangeKm.round().toString()),
               key: const Key('tank_level_range_primary'),
-              style: AppText.body(context),
+              style: AppText.title(context).copyWith(color: theme.colorScheme.primary),
             ),
           ],
           if (showLongRunContext) ...[

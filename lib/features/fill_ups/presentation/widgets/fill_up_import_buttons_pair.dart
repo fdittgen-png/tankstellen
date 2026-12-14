@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/app_radius.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../feature_management/api.dart';
 
@@ -62,6 +63,13 @@ class FillUpImportButtonsPair extends ConsumerWidget {
         ? Expanded(
             child: OutlinedButton.icon(
               key: const Key('import_receipt_button'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, kMinInteractiveDimension),
+                shape: RoundedRectangleBorder(borderRadius: AppRadius.lg),
+                side: scanningReceipt
+                    ? null
+                    : BorderSide(color: Theme.of(context).colorScheme.primary),
+              ),
               onPressed: scanningReceipt ? null : onScanReceipt,
               icon: scanningReceipt
                   ? const SizedBox(

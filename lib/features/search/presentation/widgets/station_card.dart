@@ -200,6 +200,7 @@ class StationCard extends StatelessWidget {
       child: StationCardShell(
         onTap: onTap,
         stripeColor: stripeColor,
+        highlighted: isCheapest,
         stripeWidth: isCheapest ? 6 : 4,
         separator: showSeparator,
         child: Padding(

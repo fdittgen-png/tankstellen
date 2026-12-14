@@ -29,10 +29,10 @@ abstract class AppRadius {
   static const double radiusMd = 8;
 
   /// Elevated card / sheet rounding — matches the theme `cardRadius: 12`.
-  static const double radiusLg = 12;
+  static const double radiusLg = 14;
 
   /// Dialog + bottom-sheet corner.
-  static const double radiusXl = 16;
+  static const double radiusXl = 18;
 
   /// Hero surfaces (onboarding tiles, splash).
   static const double radiusXxl = 24;
