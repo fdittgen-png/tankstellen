@@ -34,6 +34,7 @@ import '../domain/services/fill_up_trip_linker.dart';
 import '../domain/services/reconciler.dart';
 import '../domain/services/tank_blend_event_log.dart';
 import 'fill_inventory_provider.dart';
+import 'fuel_type_efficiency_provider.dart';
 import 'pending_reconciliation_provider.dart';
 
 part 'consumption_providers.g.dart';
@@ -316,11 +317,16 @@ class FillUpList extends _$FillUpList
   }
 }
 
-/// Aggregated stats derived from the current fill-up list.
+/// Physical receipts only. Keep reconciliation rows in the editable ledger.
+List<FillUp> pumpHistory(Ref ref) => ref
+    .watch(activeVehicleFillUpsProvider)
+    .where((fill) => !fill.isCorrection)
+    .toList(growable: false);
+
+/// Measured consumption for the selected vehicle.
 @riverpod
 ConsumptionStats consumptionStats(Ref ref) {
-  final fillUps = ref.watch(fillUpListProvider);
-  return ConsumptionStats.fromFillUps(fillUps);
+  return ConsumptionStats.fromFillUps(pumpHistory(ref));
 }
 
 /// Per-fill-up eco-score — compares this tank's L/100 km to the

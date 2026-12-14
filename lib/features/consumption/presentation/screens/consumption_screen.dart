@@ -174,7 +174,7 @@ class _ConsumptionScreenState extends ConsumerState<ConsumptionScreen>
   /// #1901 — the Carburant destination: the fill-up list, plus a Fuel /
   /// Charging switcher for a vehicle that can charge.
   Widget _buildFuel(BuildContext context, AppLocalizations l) {
-    final fillUps = ref.watch(fillUpListProvider);
+    final fillUps = ref.watch(activeVehicleFillUpsProvider);
     final chargingLogsAsync = ref.watch(chargingLogsProvider);
     final stats = ref.watch(consumptionStatsProvider);
     final activeVehicle = ref.watch(activeVehicleProfileProvider);

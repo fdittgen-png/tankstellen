@@ -297,16 +297,15 @@ void main() {
       expect(e.rangeKm, closeTo(50.0 / 6.0 * 100.0, 0.1));
     });
 
-    test('falls back to the 7.0 fleet default when no valid window exists '
-        '(the trip aggregate no longer participates)', () {
+    test('no fleet estimate before the first complete interval', () {
       final e = estimateTankLevel(
         vehicle: vehicle,
         fillUps: [fill(date: DateTime(2026, 4, 1), liters: 45)],
       );
-      expect(e.rangeKm, closeTo(50.0 / 7.0 * 100.0, 0.1));
+      expect(e.rangeKm, isNull);
     });
 
-    test('range follows the sensor level when the sensor grounds it', () {
+    test('sensor changes the gauge only', () {
       final e = estimateTankLevel(
         vehicle: vehicle,
         fillUps: [
@@ -316,7 +315,7 @@ void main() {
         sensor: Obd2FuelLevelSnapshot(liters: 24, at: DateTime(2026, 4, 12)),
       );
       expect(e.levelL, 24.0);
-      expect(e.rangeKm, closeTo(24.0 / 6.0 * 100.0, 0.1));
+      expect(e.rangeKm, closeTo(50.0 / 6.0 * 100.0, 0.1));
     });
   });
 
@@ -341,26 +340,52 @@ void main() {
       expect(e.primaryRangeKm, closeTo(500.0, 0.1));
     });
 
-    test('no closed interval yet → rangeKmLastInterval null, '
-        'primaryRangeKm falls back to today\'s long-run/default figure', () {
+    test('no closed interval means no prediction', () {
       final e = estimateTankLevel(
         vehicle: vehicle,
         fillUps: [fill(date: DateTime(2026, 4, 1), liters: 45)],
       );
       expect(e.rangeKmLastInterval, isNull);
-      // Pre-#3764 behaviour: the 7.0 fleet-default projection leads.
-      expect(e.primaryRangeKm, closeTo(50.0 / 7.0 * 100.0, 0.1));
+      expect(e.primaryRangeKm, isNull);
     });
 
-    test('the last-interval projection follows the sensor level too', () {
+    test('both projections stay anchored at the pump', () {
       final e = estimateTankLevel(
         vehicle: vehicle,
         fillUps: twoWindows(),
         sensor: Obd2FuelLevelSnapshot(liters: 20, at: DateTime(2026, 4, 22)),
       );
       expect(e.levelL, 20.0);
-      expect(e.rangeKmLastInterval, closeTo(20.0 / 10.0 * 100.0, 0.1));
-      expect(e.rangeKm, closeTo(20.0 / 8.0 * 100.0, 0.1));
+      expect(e.rangeKmLastInterval, closeTo(50.0 / 10.0 * 100.0, 0.1));
+      expect(e.rangeKm, closeTo(50.0 / 8.0 * 100.0, 0.1));
+    });
+
+    test('partial adds only new fuel and subtracts odometer distance', () {
+      final e = estimateTankLevel(vehicle: vehicle, fillUps: [
+        fill(
+          date: DateTime(2026, 4, 25),
+          liters: 5,
+          odometerKm: 101200,
+          isFullTank: false,
+          fuelLevelAfterL: 12,
+        ),
+        ...twoWindows(),
+      ]);
+      expect(e.rangeKmLastInterval, closeTo(350, 1e-9));
+      expect(e.rangeKm, closeTo(487.5, 1e-9));
+    });
+
+    test('long-run projection includes intervals older than eight tanks', () {
+      final e = estimateTankLevel(vehicle: vehicle, fillUps: [
+        for (var i = 9; i >= 0; i--)
+          fill(
+            date: DateTime(2026, 4, i + 1),
+            liters: i == 1 ? 50 : 30,
+            odometerKm: 100000.0 + 500 * i,
+          ),
+      ]);
+      expect(e.rangeKm, closeTo(50 * 4500 / 290, 1e-9));
+      expect(e.rangeKmLastInterval, closeTo(5000 / 6, 1e-9));
     });
 
     test('unknown sentinel carries no last-interval range', () {

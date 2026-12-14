@@ -29,9 +29,7 @@ class CalculatorPrefill {
   /// trip history exists.
   final double? distanceKm;
 
-  /// A representative consumption figure (L/100 km, or kWh/100 km for
-  /// an EV) drawn from the active vehicle's aggregates, falling back to
-  /// the fill-up consumption stats. Null when neither source has data.
+  /// Measured fuel consumption only. Liquid fuel cannot supply kWh.
   final double? consumptionPer100Km;
 
   /// Per-litre price the user is most likely planning around — the
@@ -73,51 +71,10 @@ double? _resolveDistanceKm(Ref ref) {
   return d > 0 ? d : null;
 }
 
-/// Representative consumption: active-vehicle aggregates first (the
-/// vehicle the user actually drives), then the fill-up stats average,
-/// then null (the screen keeps its 7.0 default and hides the chip).
+/// Driving summaries describe usage, never the measured pump rate.
 double? _resolveConsumption(Ref ref, VehicleProfile? vehicle) {
-  final fromVehicle = _vehicleAggregateConsumption(vehicle);
-  if (fromVehicle != null) return fromVehicle;
-
-  final stats = ref.watch(consumptionStatsProvider);
-  final avg = stats.avgConsumptionL100km;
-  if (avg != null && avg > 0) return avg;
-  return null;
-}
-
-/// Distance-weighted mean consumption across the vehicle's trip-length
-/// buckets, falling back to a time-share-weighted mean over the speed
-/// histogram. Returns null when the vehicle (or its aggregates) carry
-/// no usable data — the cold-start case.
-double? _vehicleAggregateConsumption(VehicleProfile? vehicle) {
-  if (vehicle == null) return null;
-
-  final lengths = vehicle.tripLengthAggregates;
-  if (lengths != null) {
-    var weightedSum = 0.0;
-    var totalKm = 0.0;
-    for (final bucket in [lengths.short, lengths.medium, lengths.long]) {
-      if (bucket == null || bucket.totalDistanceKm <= 0) continue;
-      weightedSum += bucket.meanLPer100km * bucket.totalDistanceKm;
-      totalKm += bucket.totalDistanceKm;
-    }
-    if (totalKm > 0) return weightedSum / totalKm;
-  }
-
-  final histogram = vehicle.speedConsumptionAggregates;
-  if (histogram != null && histogram.bands.isNotEmpty) {
-    var weightedSum = 0.0;
-    var totalShare = 0.0;
-    for (final band in histogram.bands) {
-      if (band.timeShareFraction <= 0) continue;
-      weightedSum += band.meanLPer100km * band.timeShareFraction;
-      totalShare += band.timeShareFraction;
-    }
-    if (totalShare > 0) return weightedSum / totalShare;
-  }
-
-  return null;
+  if (vehicle?.isEv ?? false) return null;
+  return ref.watch(consumptionStatsProvider).avgConsumptionL100km;
 }
 
 /// Price to plan around: the selected station's price for the effective
