@@ -119,6 +119,18 @@ void main() {
       expect(find.textContaining('No charging logs'), findsOneWidget);
     });
 
+    testWidgets('the action stays below the scroll area on narrow devices',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(340, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await _pumpScreen(tester);
+      final page = tester.getRect(find.byType(TabBarView));
+      final button = tester.getRect(find.byKey(const Key('fab_add_fillup')));
+      expect(button.top, greaterThanOrEqualTo(page.bottom));
+      expect(button.bottom, lessThanOrEqualTo(640));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('FAB rebinds when switching tabs', (tester) async {
       await _pumpScreen(tester);
       expect(find.byKey(const Key('fab_add_fillup')), findsOneWidget);

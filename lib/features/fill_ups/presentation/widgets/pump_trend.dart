@@ -32,23 +32,50 @@ class PumpTrend extends StatelessWidget {
         .map((w) => w.lPer100Km)
         .toList(growable: false);
     final theme = Theme.of(context);
-    final label = AppLocalizations.of(context).statAvgConsumption;
+    final l = AppLocalizations.of(context);
+    final date = UnitFormatter.formatMediumDate(
+      windows.last.closing.date,
+      locale: Localizations.localeOf(context).toString(),
+    );
     final readings = values
         .map((v) => UnitFormatter.formatDecimal(v, fractionDigits: 2))
         .join(' → ');
     return Padding(
       padding: const EdgeInsets.only(top: Spacing.lg),
-      child: Semantics(
-        image: true,
-        label: label,
-        value: readings,
-        child: RepaintBoundary(
-          child: CustomPaint(
-            key: const Key('pump_trend'),
-            size: const Size(double.infinity, 44),
-            painter: _TrendPainter(values, theme.colorScheme.primary),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: Spacing.md,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(l.pickStationLastFillUpAt(date), style: theme.textTheme.labelMedium),
+              Text(
+                l.ecoScoreConsumption(
+                  UnitFormatter.formatDecimal(values.last, fractionDigits: 2),
+                ),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
-        ),
+          const SizedBox(height: Spacing.sm),
+          Semantics(
+            image: true,
+            label: l.consumptionStatsTrendsTitle,
+            value: '$readings ${l.consumptionMetricPerHundred}',
+            child: RepaintBoundary(
+              child: CustomPaint(
+                key: const Key('pump_trend'),
+                size: const Size(double.infinity, 44),
+                painter: _TrendPainter(values, theme.colorScheme.primary),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

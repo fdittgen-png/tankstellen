@@ -63,12 +63,9 @@ class TankLevelCard extends ConsumerWidget {
       return _EmptyTankLevelCard(l: l);
     }
 
-    return Theme(
-      data: SparkPalette.gauge(Theme.of(context)),
-      child: _PopulatedTankLevelCard(
-        estimate: estimate,
-        vehicleId: activeVehicle.id,
-      ),
+    return _PopulatedTankLevelCard(
+      estimate: estimate,
+      vehicleId: activeVehicle.id,
     );
   }
 }
@@ -110,6 +107,21 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final mix = _mixLine(ref, AppLocalizations.of(context));
+    // Open routes above the gauge theme so sheets inherit the page palette.
+    return Theme(
+      data: SparkPalette.gauge(Theme.of(context)),
+      child: Builder(
+        builder: (gauge) => _buildGauge(
+          gauge,
+          mix,
+          () => _openDetailSheet(context, ref),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGauge(BuildContext context, String? mix, VoidCallback openDetail) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final locale = Localizations.localeOf(context).toString();
@@ -135,7 +147,7 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
     final labelStyle = AppText.label(context);
 
     return PrimaryCard(
-      onTap: () => _openDetailSheet(context, ref),
+      onTap: openDetail,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -231,7 +243,7 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
           // consumption depends on it). The provider returns null
           // for single-fuel vehicles; an established pure tank stays
           // silent. Shell-safe (#2163) like the report card.
-          if (_mixLine(ref, l) case final mixText?) ...[
+          if (mix case final mixText?) ...[
             const SizedBox(height: Spacing.sm),
             Text(
               mixText,

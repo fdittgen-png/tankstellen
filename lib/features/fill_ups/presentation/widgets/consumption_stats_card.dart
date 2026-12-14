@@ -237,7 +237,7 @@ class ConsumptionStatsCard extends ConsumerWidget {
               ),
             ],
           ),
-          if (trend != null) trend!,
+          ?trend,
           // #4406 / #4437 F — a withheld total says why, in one line.
           if (stats.totalSpent == null) ...[
             const SizedBox(height: Spacing.sm),

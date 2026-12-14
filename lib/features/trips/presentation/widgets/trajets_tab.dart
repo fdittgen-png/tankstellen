@@ -24,7 +24,6 @@ import 'trajet_row.dart';
 /// logged trip is shown). The host supplies the record action. Reserve
 /// extra clearance only when the host floats it above this list.
 ///
-///
 /// Tap a row -> pushes `/trip/:id` (or the edit sheet for a virtual
 /// reconciliation trajet, #2444).
 class TrajetsTab extends ConsumerWidget {
