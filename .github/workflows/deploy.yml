@@ -63,7 +63,7 @@ jobs:
   deploy-internal:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy-internal')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 165
     permissions:
       contents: read
       actions: read
@@ -112,19 +112,7 @@ jobs:
           set -euo pipefail
           RUN_ID="$REQUESTED_RUN"
           if [ "$EVENT" = push ]; then
-            # Poll metadata only; never download an unrelated "latest" build.
-            for attempt in $(seq 1 60); do
-              echo "Waiting for signed source build ($attempt/60)"
-              RUN=$(gh run list --workflow ci.yml --event push --commit "$SOURCE_SHA" \
-                --limit 50 --json databaseId,status,conclusion,headBranch \
-                | jq --arg tag "$SOURCE_TAG" '[.[] | select(.headBranch == $tag)][0]')
-              if [ "$(jq -r '.status // ""' <<< "$RUN")" = completed ]; then
-                test "$(jq -r .conclusion <<< "$RUN")" = success
-                RUN_ID=$(jq -r .databaseId <<< "$RUN")
-                break
-              fi
-              sleep 30
-            done
+            RUN_ID=$(bash scripts/ci/wait_for_signed_run.sh)
           fi
           [[ "$RUN_ID" =~ ^[0-9]+$ ]] || {
             echo "::error::No successful signed run for this source; manual uploads require aab_run_id."
