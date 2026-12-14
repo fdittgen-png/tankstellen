@@ -135,7 +135,7 @@ final class TankLevelProvider
   }
 }
 
-String _$tankLevelHash() => r'b86d1d5cdeec1adb0e54909f76fbc2a6b35c6591';
+String _$tankLevelHash() => r'292a7cb04b31109eeafc9eb25f721003acadec40';
 
 /// Tank level for [vehicleId] — v2 model (#3647): the most recent
 /// physical fill-up anchors the level (full → 100 %), an OBD2

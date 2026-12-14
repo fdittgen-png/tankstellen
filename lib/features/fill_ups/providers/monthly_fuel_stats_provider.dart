@@ -7,6 +7,7 @@ import '../../../core/domain/fuel_type.dart';
 import '../domain/entities/consumption_stats.dart';
 import '../domain/services/fill_up_monthly_stats_aggregator.dart';
 import 'consumption_providers.dart';
+import 'fuel_type_efficiency_provider.dart';
 
 part 'monthly_fuel_stats_provider.g.dart';
 

@@ -317,12 +317,6 @@ class FillUpList extends _$FillUpList
   }
 }
 
-/// Physical receipts only. Keep reconciliation rows in the editable ledger.
-List<FillUp> pumpHistory(Ref ref) => ref
-    .watch(activeVehicleFillUpsProvider)
-    .where((fill) => !fill.isCorrection)
-    .toList(growable: false);
-
 /// Measured consumption for the selected vehicle.
 @riverpod
 ConsumptionStats consumptionStats(Ref ref) {

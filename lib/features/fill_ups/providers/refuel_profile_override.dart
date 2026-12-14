@@ -14,6 +14,7 @@ import '../../../core/time/app_clock.dart';
 import '../../vehicle/api.dart';
 import '../domain/services/price_baseline.dart';
 import 'consumption_providers.dart';
+import 'fuel_type_efficiency_provider.dart';
 
 /// The real [RefuelProfile], built from what the user has measured
 /// (#4089).

@@ -118,11 +118,7 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
     final barColor = lowFuel ? theme.colorScheme.error : null;
 
     final litresText = UnitFormatter.formatDecimal(estimate.levelL);
-    // #3764 — lead with the last-closed-interval projection ("km this
-    // reservoir conducts at the last per-100 km consumption"); the
-    // long-run average becomes secondary context. With no closed
-    // interval yet, primaryRangeKm IS the long-run figure and the card
-    // renders exactly as before #3764.
+    // Range is anchored at the pump, independently of live gauge changes.
     final rangeKm = estimate.primaryRangeKm;
     final lastIntervalRangeKm = estimate.rangeKmLastInterval;
     final longRunRangeKm = estimate.rangeKm;
@@ -174,6 +170,23 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
               ),
             ),
           ),
+          if (fraction != null) ...[
+            const SizedBox(height: Spacing.lg),
+            // #3950 — no "0 L … 50 L" end labels: the bar is the
+            // fraction and the display number is the litres.
+            LinearProgressIndicator(
+              key: const Key('tank_level_progress'),
+              value: fraction,
+              color: barColor,
+            ),
+          ],
+          const SizedBox(height: Spacing.lg),
+          Text(_captionFor(l, estimate, locale), style: labelStyle),
+          if (rangeKm != null && estimate.source == TankLevelSource.obd2Sensor)
+            Text(
+              l.tankLevelSourceFillUp(_formatDate(estimate.lastFillUpDate, locale)),
+              style: labelStyle,
+            ),
           // #3903 / #3950 — ONE range sentence in the body role; the
           // long-run figure is a label-role caption beneath it.
           if (rangeKm != null) ...[
@@ -198,18 +211,6 @@ class _PopulatedTankLevelCard extends ConsumerWidget {
               style: labelStyle,
             ),
           ],
-          if (fraction != null) ...[
-            const SizedBox(height: Spacing.lg),
-            // #3950 — no "0 L … 50 L" end labels: the bar is the
-            // fraction and the display number is the litres.
-            LinearProgressIndicator(
-              key: const Key('tank_level_progress'),
-              value: fraction,
-              color: barColor,
-            ),
-          ],
-          const SizedBox(height: Spacing.lg),
-          Text(_captionFor(l, estimate, locale), style: labelStyle),
           // #3652 — the current tank's fuel mix for multi-fuel
           // vehicles (E10 topped onto E85 → a blend of both; the
           // consumption depends on it). The provider returns null
