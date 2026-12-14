@@ -32,7 +32,7 @@ gh workflow run deploy.yml --ref master
 
 | Job | Runner or reusable workflow | Limit (minutes) |
 |---|---|---|
-| `deploy-internal` | `ubuntu-latest` | 40 |
+| `deploy-internal` | `ubuntu-latest` | 165 |
 | `promote-rollout` | `ubuntu-latest` | 40 |
 
 ## Artifacts and credentials
@@ -40,6 +40,10 @@ gh workflow run deploy.yml --ref master
 No downloadable build artifact; inspect the step summary and external destination described above.
 
 Referenced configured secrets (required according to the chosen action): `PLAY_STORE_SERVICE_ACCOUNT_JSON`.
+
+## Waiting for a version tag
+
+The internal deployment polls once a minute for up to 150 minutes. CI can spend 15 minutes planning, 80 testing, 15 merging coverage and 15 preparing the release. The remaining time allows for runner queues. The job reserves another 15 minutes for checkout, verification and upload. A failed or cancelled CI run stops the deployment immediately. An early AAB upload alone does not qualify the build.
 
 ## Recovery
 
