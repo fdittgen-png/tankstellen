@@ -117,10 +117,17 @@ void main() {
 
     test('Spain — MITECO API is reachable and returns stations', () async {
       // The request the app makes, for Madrid (province 28).
-      final stationsResponse = await dio.get<dynamic>(
-        '${MitecoStationService.defaultBaseUrl}'
-        '${MitecoStationService.provinceFilterPath}/28',
+      final stationsResponse = await skipWhenHostRefusesRunner(
+        'energia.serviciosmin.gob.es',
+        () => withNetworkDeadline(
+          (token) => dio.get<dynamic>(
+            '${MitecoStationService.defaultBaseUrl}'
+            '${MitecoStationService.provinceFilterPath}/28',
+            cancelToken: token,
+          ),
+        ),
       );
+      if (stationsResponse == null) return;
 
       expect(stationsResponse.statusCode, 200);
       expect(stationsResponse.data, isA<Map<dynamic, dynamic>>());
@@ -271,13 +278,17 @@ void main() {
 
         addTearDown(() => csvDio.close(force: true));
 
-        final response = await withNetworkDeadline(
-          (token) => csvDio.get<String>(
-            ArgentinaStationService.defaultCsvUrl,
-            options: Options(headers: {'Range': 'bytes=0-4096'}),
-            cancelToken: token,
+        final response = await skipWhenHostRefusesRunner(
+          'datos.energia.gob.ar',
+          () => withNetworkDeadline(
+            (token) => csvDio.get<String>(
+              ArgentinaStationService.defaultCsvUrl,
+              options: Options(headers: {'Range': 'bytes=0-4096'}),
+              cancelToken: token,
+            ),
           ),
         );
+        if (response == null) return;
 
         expect(response.statusCode, anyOf(200, 206));
         final csv = response.data!;

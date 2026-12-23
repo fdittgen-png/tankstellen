@@ -112,6 +112,9 @@ Nominatim city search for every supported country.
 - **Bounds**: each MIMIT/Argentina CSV probe has a 25-second total
   request-and-retry deadline. Cancellation and force-closing its owned Dio
   prevent a timed-out request from leaking into the next test (#4541).
+- **Hosts that refuse GitHub runners**: the Spanish and Argentine servers
+  drop connections from data-centre networks (#4644). No HTTP answer from
+  them skips the test; any answer, including a 503, is still judged.
 - **Re-run trigger**: after touching any
   `lib/features/station_services/<country>/*_station_service.dart`,
   after a Nominatim user-agent or rate-limit change, or as a sanity

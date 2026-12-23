@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tankstellen/features/station_services/romania/romania_station_service.dart';
 import 'package:tankstellen/features/station_services/spain/miteco_station_service.dart';
@@ -77,6 +79,39 @@ void main() {
         reason: 'the GB sentinel must probe a feed the fallback fan-out '
             'actually calls (#3190)',
       );
+    });
+  });
+
+  group('hosts that refuse GitHub runners (#4644)', () {
+    CanaryTarget local(int port, {required bool refusesRunners}) =>
+        CanaryTarget(
+          country: 'XX',
+          name: 'local',
+          url: 'http://127.0.0.1:$port/',
+          bodyMarker: 'x',
+          refusesRunners: refusesRunners,
+        );
+    const timeout = Duration(seconds: 5);
+
+    test('no connection is unverified for them and dead for others', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final port = server.port;
+      await server.close();
+
+      final flagged = await probe(local(port, refusesRunners: true), timeout);
+      expect(flagged.label, 'UNVERIFIED');
+      final other = await probe(local(port, refusesRunners: false), timeout);
+      expect(other.label, 'DEAD');
+    });
+
+    test('an HTTP 503 is dead even for them', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((r) => (r.response..statusCode = 503).close());
+
+      final r = await probe(local(server.port, refusesRunners: true), timeout);
+      expect(r.label, 'DEAD');
+      expect(r.detail, 'HTTP 503');
     });
   });
 }

@@ -98,4 +98,32 @@ void main() {
       expect(calls, 1);
     });
   });
+
+  group('skipWhenHostRefusesRunner (#4644)', () {
+    final options = RequestOptions(path: 'https://example.test/');
+
+    test('an HTTP 503 and a rejected certificate still fail', () async {
+      for (final error in [
+        DioException.badResponse(
+          statusCode: 503,
+          requestOptions: options,
+          response: Response<void>(requestOptions: options, statusCode: 503),
+        ),
+        DioException.badCertificate(requestOptions: options),
+        DioException(
+          requestOptions: options,
+          error: const HandshakeException('CERTIFICATE_VERIFY_FAILED'),
+        ),
+      ]) {
+        await expectLater(
+          skipWhenHostRefusesRunner<void>('host', () => throw error),
+          throwsA(same(error)),
+        );
+      }
+    });
+
+    test('an answer passes through', () async {
+      expect(await skipWhenHostRefusesRunner('host', () async => 7), 7);
+    });
+  });
 }
