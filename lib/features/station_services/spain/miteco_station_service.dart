@@ -32,9 +32,16 @@ import '../../../core/utils/number_parsing.dart';
 class MitecoStationService
     with StationServiceHelpers, KeyedCachedDatasetMixin
     implements StationService {
+  /// #4644 — the ministry retired `sedeaplicaciones.minetur.gob.es` (HTTP
+  /// 503 since December 2026) and serves the same API, path and payload
+  /// unchanged, from this host.
   static const String defaultBaseUrl =
-      'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes'
+      'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes'
       '/PreciosCarburantes';
+
+  /// The one request the app makes; the endpoint canary probes this path.
+  static const String provinceFilterPath =
+      '/EstacionesTerrestres/FiltroProvincia';
 
   final Dio _dio;
   final String _baseUrl;
@@ -203,7 +210,7 @@ class MitecoStationService
     CancelToken? cancelToken,
   }) async {
     final response = await _dio.get<dynamic>(
-      '$_baseUrl/EstacionesTerrestres/FiltroProvincia/$provinceId',
+      '$_baseUrl$provinceFilterPath/$provinceId',
       cancelToken: cancelToken,
     );
 

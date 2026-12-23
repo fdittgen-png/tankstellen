@@ -3,6 +3,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tankstellen/features/station_services/romania/romania_station_service.dart';
+import 'package:tankstellen/features/station_services/spain/miteco_station_service.dart';
 import 'package:tankstellen/features/station_services/uk/uk_station_service.dart';
 
 import '../../tool/endpoint_canary.dart';
@@ -53,6 +54,19 @@ void main() {
             reason: '${t.country} probe must not target the retired '
                 'third-party mirror (#3193/#3457)');
       }
+    });
+
+    test('ES probe is the per-province request MitecoStationService makes', () {
+      final es = targetFor('ES');
+      expect(
+        es.url,
+        startsWith(
+          '${MitecoStationService.defaultBaseUrl}'
+          '${MitecoStationService.provinceFilterPath}/',
+        ),
+        reason: 'the canary must follow the service to a new host (#4644)',
+      );
+      expect(es.bodyMarker, '"ListaEESSPrecio"');
     });
 
     test('GB probe is one of the shipped legacy retailer feeds', () {

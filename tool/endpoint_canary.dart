@@ -121,11 +121,13 @@ const List<CanaryTarget> targets = [
   CanaryTarget(
     country: 'ES',
     name: 'Geoportal Gasolineras (MITECO)',
-    url: 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes'
-        '/PreciosCarburantes/Listados/Provincias/',
-    bodyMarker: '"Provincia"',
-    note: 'spain/miteco_station_service.dart — probes the small Provincias '
-        'listing instead of the multi-MB station dump.',
+    // Melilla (52): the request the app really makes, on one of the two
+    // smallest provinces, so the response stays tiny (#4644).
+    url: 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes'
+        '/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/52',
+    bodyMarker: '"ListaEESSPrecio"',
+    note: 'spain/miteco_station_service.dart — probes the per-province '
+        'station request the app makes, for the small province of Melilla.',
   ),
   CanaryTarget(
     country: 'IT',
