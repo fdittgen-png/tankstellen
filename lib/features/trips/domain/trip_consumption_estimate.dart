@@ -9,6 +9,10 @@ import 'trip_consumption_source_class.dart';
 import 'trip_fuel_source.dart';
 import 'trip_summary.dart';
 
+/// `ConsumptionModelVersion.rules` of a figure expressed with a vehicle's
+/// own learned consequents (ADR 0029), far above any shipped rule base's.
+const int kLearnedRulesVersion = 100;
+
 /// A trip's L/100 km as the canonical [ConsumptionEstimate] (#4233,
 /// ADR 0024 §6) — the adapter every trip consumer reads the figure
 /// through.
@@ -46,14 +50,16 @@ ConsumptionEstimate tripConsumptionEstimate(
   final shown = figures.lPer100Km ?? summary.estimatedAvgLPer100Km;
   final stored = summary.consumptionVersion;
   final estimatedGain = figures.kind == TripFuelSourceKind.estimated
-      ? (figures.reExpressed ? figures.resolution.gain : summary.pumpGainApplied)
+      ? (figures.reExpressed ? figures.effectiveGain : summary.pumpGainApplied)
       : null;
   final version = stored != null &&
           figures.kind == TripFuelSourceKind.estimated &&
           figures.reExpressed
       ? ConsumptionModelVersion(
           model: stored.model,
-          rules: stored.rules,
+          rules: figures.rulesFactor == null
+              ? stored.rules
+              : kLearnedRulesVersion,
           calibration: figures.resolution.isCalibrated
               ? figures.resolution.samples
               : null,

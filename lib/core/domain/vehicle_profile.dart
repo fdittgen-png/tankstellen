@@ -3,6 +3,7 @@
 
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'fuzzy_trip_rules.dart';
 import 'gps_calibration_matrix.dart';
 import 'pump_gain_entry.dart';
 import 'speed_consumption_histogram.dart';
@@ -125,20 +126,20 @@ abstract class VehicleProfile with _$VehicleProfile {
 
     // #3887 (Epic #3886) — pump-anchored fuel gain: the multiplier every
     // ESTIMATED fuel-rate branch (speed-density, MAF) carries so the
-    // recordings land on the pump's litres. Learned per full-to-full tank
-    // window by `PumpGainLearner`; 1.0 until the first window closes.
-    // JSONB-stored field-add — sync-transparent.
+    // recordings land on the pump's litres (`PumpGainLearner`). JSONB.
     @Default(1.0) double pumpGain,
     @Default(0) int pumpGainSamples,
     DateTime? pumpGainUpdatedAt,
     // #3918 — per-fuel gains for a multi-fuel vehicle, keyed by the
     // fill's `FuelType.apiValue`; the scalar above stays the fallback.
-    // `tankFuelKey` is the tank's dominant grade per the fill history,
-    // stamped on every fill save so the readers pick the right entry.
-    // Both JSONB field-adds — sync-transparent.
+    // `tankFuelKey`: the tank's dominant grade, stamped on every fill.
     @Default(<String, PumpGainEntry>{})
     Map<String, PumpGainEntry> pumpGainByFuel,
     String? tankFuelKey,
+    // ADR 0029 — learned fuzzy rules per fuel; `Since` marks their reset.
+    @Default(<String, FuzzyTripRules>{})
+    Map<String, FuzzyTripRules> fuzzyTripRules,
+    DateTime? fuzzyTripRulesSince,
 
     // User-editable calibration overrides (#1397). Each is null until
     // the user types a value into the "Advanced calibration" section

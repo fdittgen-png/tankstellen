@@ -381,8 +381,8 @@ Independentemente do ganho de bomba, um veículo traz uma **referência por situ
 
 Cada amostra OBD2 é classificada numa situação de condução e somada a esse cesto. Existem dois modos de classificação:
 
-- **Baseado em regras** — cada amostra pertence a exatamente uma situação. Nítido, mas um carro a 60 km/h salta de amostra em amostra entre « urbano » e « autoestrada ».
-- **Fuzzy** *(predefinido)* — cada amostra é repartida por todas as situações consoante o quanto encaixa em cada uma. Suave precisamente onde o modo de regras salta.
+- **Baseado em regras** *(predefinido)* — cada amostra pertence a exatamente uma situação. Nítido, mas um carro a 60 km/h salta de amostra em amostra entre « urbano » e « autoestrada ».
+- **Fuzzy** — cada amostra é repartida por todas as situações consoante o quanto encaixa em cada uma. Suave precisamente onde o modo de regras salta.
 
 ### O que muda na prática
 
@@ -1307,7 +1307,7 @@ Cada amostra OBD2 é arquivada numa situação de condução: **ralenti, stop & 
 
 ### Baseado em regras ou fuzzy
 
-*O modo fuzzy é o predefinido e a melhor escolha para quase toda a gente.*
+*O modo de regras é o predefinido. O modo fuzzy é a melhor escolha para quase toda a gente.*
 
 - **Baseado em regras** atribui cada amostra a exatamente uma situação. Previsível, mas salta de amostra em amostra entre « urbano » e « autoestrada » quando circula perto da fronteira — por volta dos 60 km/h, por exemplo.
 - **Fuzzy** reparte cada amostra por todas as situações consoante o grau de pertença. Suave precisamente onde o modo de regras salta, ao custo de ser mais difícil de seguir amostra a amostra.

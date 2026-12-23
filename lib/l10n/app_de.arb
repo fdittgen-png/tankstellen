@@ -3061,6 +3061,64 @@
   "calibrationModeRule": "Regelbasiert",
   "calibrationModeFuzzy": "Fuzzy",
   "calibrationModeTooltip": "Regelbasiert ordnet jede Fahrprobe genau einer Situation zu. Fuzzy verteilt sie auf alle, je nachdem wie gut sie passen — ruhiger rund um 60 km/h oder bei wechselnden Steigungen, aber langsamer beim Befüllen aller Kategorien.",
+  "fuzzyTripRulesTitle": "Fuzzy-Schätzung für Fahrten",
+  "@fuzzyTripRulesTitle": {
+    "description": "#4660 — title of the learned fuzzy rules tile on the vehicle calibration page."
+  },
+  "fuzzyTripRulesWaiting": "Lernt, wie dein Auto in der Stadt, auf Landstraßen, auf der Autobahn, unter Last und kalt verbraucht. Dafür braucht es Volltankungen, bei denen mindestens 60 % der Strecke per OBD2 aufgezeichnet sind.",
+  "@fuzzyTripRulesWaiting": {
+    "description": "#4660 — shown before any full tank could be learned from."
+  },
+  "fuzzyTripRulesLearning": "Lernt noch: {tested} von {needed} Testtanks. Die Fahrtschätzungen sind noch unverändert.",
+  "@fuzzyTripRulesLearning": {
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "2"
+      },
+      "needed": {
+        "type": "int",
+        "example": "5"
+      }
+    },
+    "description": "#4660 — too few tanks predicted so far to judge the rules."
+  },
+  "fuzzyTripRulesNotBetter": "An {tested} Tankfüllungen geprüft: {rules} % Abweichung von der Zapfsäule, bisherige Methode {gain} %. Nicht deutlich besser, daher bleiben die Fahrtschätzungen unverändert.",
+  "@fuzzyTripRulesNotBetter": {
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "8"
+      },
+      "rules": {
+        "type": "String",
+        "example": "2.1"
+      },
+      "gain": {
+        "type": "String",
+        "example": "4.0"
+      }
+    },
+    "description": "#4660 — judged, not used. {rules} / {gain}: mean error in percent of the learned rules / the single pump gain on the same tanks."
+  },
+  "fuzzyTripRulesActive": "Aktiv. An {tested} Tankfüllungen geprüft: {rules} % Abweichung von der Zapfsäule statt {gain} %.",
+  "@fuzzyTripRulesActive": {
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "8"
+      },
+      "rules": {
+        "type": "String",
+        "example": "2.1"
+      },
+      "gain": {
+        "type": "String",
+        "example": "4.0"
+      }
+    },
+    "description": "#4660 — proven and applied to trip estimates; same placeholders as fuzzyTripRulesNotBetter."
+  },
   "gdprPolicyLink": "Datenschutzerklärung (Version {version})",
   "consentRecordedAt": "Einwilligung erteilt am {date} · Datenschutzerklärung Version {version}",
   "consentNotRecorded": "Noch keine Einwilligung gespeichert",

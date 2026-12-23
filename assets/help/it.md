@@ -381,8 +381,8 @@ Separatamente dal guadagno pompa, un veicolo porta una **linea di riferimento pe
 
 Ogni campione OBD2 viene classificato in una situazione di guida e aggiunto a quel paniere. Esistono due modalità di classificazione:
 
-- **Basata su regole** — ogni campione appartiene a esattamente una situazione. Netta, ma un'auto a 60 km/h oscilla da un campione all'altro fra « urbano » e « autostrada ».
-- **Fuzzy** *(predefinita)* — ogni campione è distribuito su tutte le situazioni in base a quanto vi si adatta. Liscia esattamente dove la modalità a regole salta.
+- **Basata su regole** *(predefinita)* — ogni campione appartiene a esattamente una situazione. Netta, ma un'auto a 60 km/h oscilla da un campione all'altro fra « urbano » e « autostrada ».
+- **Fuzzy** — ogni campione è distribuito su tutte le situazioni in base a quanto vi si adatta. Liscia esattamente dove la modalità a regole salta.
 
 ### Cosa cambia in pratica
 
@@ -1308,7 +1308,7 @@ Ogni campione OBD2 è archiviato in una situazione di guida: **minimo, stop & go
 
 ### Basata su regole o fuzzy
 
-*La modalità fuzzy è quella predefinita e la scelta migliore per quasi tutti.*
+*La modalità a regole è quella predefinita. La modalità fuzzy è la scelta migliore per quasi tutti.*
 
 - **Basata su regole** assegna ogni campione a esattamente una situazione. Prevedibile, ma oscilla da un campione all'altro fra « urbano » e « autostrada » quando viaggi vicino al confine — intorno ai 60 km/h per esempio.
 - **Fuzzy** distribuisce ogni campione su tutte le situazioni in base al grado di appartenenza. Liscia proprio dove la modalità a regole salta, al prezzo di essere più difficile da seguire campione per campione.

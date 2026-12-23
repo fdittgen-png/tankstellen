@@ -381,8 +381,8 @@ Uafhængigt af pumpeforstærkningen bærer et køretøj en **basislinje pr. kør
 
 Hver OBD2-prøve klassificeres i en kørselssituation og lægges i den kurv. Der findes to klassifikationstilstande:
 
-- **Regelbaseret** — hver prøve hører til præcis én situation. Skarpt, men en bil ved 60 km/t hopper fra prøve til prøve mellem « by » og « motorvej ».
-- **Fuzzy** *(standard)* — hver prøve fordeles på alle situationer efter, hvor godt den passer. Glat netop dér, hvor den regelbaserede springer.
+- **Regelbaseret** *(standard)* — hver prøve hører til præcis én situation. Skarpt, men en bil ved 60 km/t hopper fra prøve til prøve mellem « by » og « motorvej ».
+- **Fuzzy** — hver prøve fordeles på alle situationer efter, hvor godt den passer. Glat netop dér, hvor den regelbaserede springer.
 
 ### Hvad det betyder i praksis
 
@@ -1306,7 +1306,7 @@ Hver OBD2-prøve arkiveres i en kørselssituation: **tomgang, stop & go, by, mot
 
 ### Regelbaseret eller fuzzy
 
-*Fuzzy er standard og det bedste valg for næsten alle.*
+*Regelbaseret er standard. Fuzzy er det bedste valg for næsten alle.*
 
 - **Regelbaseret** tildeler hver prøve til præcis én situation. Forudsigeligt, men den skifter fra prøve til prøve mellem « by » og « motorvej », når du kører nær grænsen — omkring 60 km/t for eksempel.
 - **Fuzzy** fordeler hver prøve på alle situationer efter, hvor godt den passer. Glat netop dér, hvor den regelbaserede springer, til gengæld sværere at følge prøve for prøve.

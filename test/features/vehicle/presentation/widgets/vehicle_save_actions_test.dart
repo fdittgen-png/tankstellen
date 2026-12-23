@@ -11,6 +11,7 @@ import 'package:tankstellen/features/profile/data/models/user_profile.dart';
 import 'package:tankstellen/features/profile/data/repositories/profile_repository.dart';
 import 'package:tankstellen/features/profile/providers/profile_provider.dart';
 import 'package:tankstellen/core/domain/fuel_type.dart';
+import 'package:tankstellen/core/domain/fuzzy_trip_rules.dart';
 import 'package:tankstellen/core/domain/vehicle_profile.dart';
 import 'package:tankstellen/features/vehicle/presentation/widgets/vehicle_save_actions.dart';
 import 'package:tankstellen/features/vehicle/providers/vehicle_providers.dart';
@@ -460,6 +461,7 @@ void main() {
           pumpGain: 0.93,
           pumpGainSamples: 7,
           pumpGainUpdatedAt: DateTime.utc(2026, 8, 30),
+          fuzzyTripRules: const {'*': FuzzyTripRules(active: true)},
         );
         final fakeList = _FakeVehicleList([seeded]);
 
@@ -478,6 +480,9 @@ void main() {
         expect(saved.pumpGain, 1.0);
         expect(saved.pumpGainSamples, 0);
         expect(saved.pumpGainUpdatedAt, isNull);
+        // #4660 — the learned rules go too, and older tanks stay out.
+        expect(saved.fuzzyTripRules, isEmpty);
+        expect(saved.fuzzyTripRulesSince, isNotNull);
       },
     );
 

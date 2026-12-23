@@ -381,8 +381,8 @@ Aparte de la ganancia de surtidor, un vehículo lleva una **referencia por situa
 
 Cada muestra OBD2 se clasifica en una situación de conducción y se añade a ese cesto. Existen dos modos de clasificación:
 
-- **Basado en reglas** — cada muestra pertenece a exactamente una situación. Nítido, pero un coche a 60 km/h salta de una muestra a otra entre « urbano » y « autopista ».
-- **Difuso** *(por defecto)* — cada muestra se reparte entre todas las situaciones según lo bien que encaje. Suave justo donde el modo de reglas salta.
+- **Basado en reglas** *(por defecto)* — cada muestra pertenece a exactamente una situación. Nítido, pero un coche a 60 km/h salta de una muestra a otra entre « urbano » y « autopista ».
+- **Difuso** — cada muestra se reparte entre todas las situaciones según lo bien que encaje. Suave justo donde el modo de reglas salta.
 
 ### Qué cambia en la práctica
 
@@ -1307,7 +1307,7 @@ Cada muestra OBD2 se archiva en una situación de conducción: **ralentí, stop 
 
 ### Basado en reglas o difuso
 
-*El modo difuso es el predeterminado y la mejor opción para casi todo el mundo.*
+*El modo de reglas es el predeterminado. El modo difuso es la mejor opción para casi todo el mundo.*
 
 - **Basado en reglas** asigna cada muestra a exactamente una situación. Predecible, pero salta de una muestra a otra entre « urbano » y « autopista » cuando circulas cerca del límite — hacia los 60 km/h, por ejemplo.
 - **Difuso** reparte cada muestra entre todas las situaciones según su grado de pertenencia. Suave justo donde el modo de reglas salta, a costa de ser más difícil de seguir muestra a muestra.

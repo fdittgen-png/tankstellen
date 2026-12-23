@@ -1,0 +1,60 @@
+{
+  "fuzzyTripRulesTitle": "Fuzzy trip estimates",
+  "@fuzzyTripRulesTitle": {
+    "description": "#4660 — title of the learned fuzzy rules tile on the vehicle calibration page."
+  },
+  "fuzzyTripRulesWaiting": "Learns how your car uses fuel in town, on country roads, on motorways, under load and when cold. It needs full tanks with at least 60 % of the driving recorded over OBD2.",
+  "@fuzzyTripRulesWaiting": {
+    "description": "#4660 — shown before any full tank could be learned from."
+  },
+  "fuzzyTripRulesLearning": "Learning: {tested} of {needed} test tanks. Trip estimates have not changed yet.",
+  "@fuzzyTripRulesLearning": {
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "2"
+      },
+      "needed": {
+        "type": "int",
+        "example": "5"
+      }
+    },
+    "description": "#4660 — too few tanks predicted so far to judge the rules."
+  },
+  "fuzzyTripRulesNotBetter": "Tested on {tested} tanks: {rules} % off the pump, compared with {gain} % for the current method. Not clearly better, so trip estimates stay as they are.",
+  "@fuzzyTripRulesNotBetter": {
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "8"
+      },
+      "rules": {
+        "type": "String",
+        "example": "2.1"
+      },
+      "gain": {
+        "type": "String",
+        "example": "4.0"
+      }
+    },
+    "description": "#4660 — judged, not used. {rules} / {gain}: mean error in percent of the learned rules / the single pump gain on the same tanks."
+  },
+  "fuzzyTripRulesActive": "In use. Tested on {tested} tanks: {rules} % off the pump instead of {gain} %.",
+  "@fuzzyTripRulesActive": {
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "8"
+      },
+      "rules": {
+        "type": "String",
+        "example": "2.1"
+      },
+      "gain": {
+        "type": "String",
+        "example": "4.0"
+      }
+    },
+    "description": "#4660 — proven and applied to trip estimates; same placeholders as fuzzyTripRulesNotBetter."
+  }
+}

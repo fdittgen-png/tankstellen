@@ -5,7 +5,7 @@
 
 # ADR 0023: The fuzzy consumption engine — physics as input, measured passes through, neutral priors until the corpus is real (#4232)
 
-**Status:** Accepted
+**Status:** Accepted; §3 amended by ADR 0029 (several fill-ups together do identify pooled rule consequents)
 **Date:** 2026-09-16
 **Issue:** #4232 (Epic #4222, absorbs #4204 and #4228)
 **Related:** ADR 0012 (GPS-only live estimator), ADR 0020 (pump-anchored fuel gain), ADR 0022 (canonical consumption contract), #4231 (replay harness), #4233 (integration)

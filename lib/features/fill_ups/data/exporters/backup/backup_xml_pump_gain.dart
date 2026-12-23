@@ -94,6 +94,21 @@ List<String> readApprovedFuelGrades(XmlElement vehicle) => [
         if (g.innerText.trim().isNotEmpty) g.innerText.trim(),
     ];
 
+/// ADR 0029 — when the driver last reset the calibration. The learned rules
+/// are derived and rebuilt, but without this date the tanks from before the
+/// reset would teach them again after a restore. Omitted when never reset.
+const String kFuzzyTripRulesSinceElement = 'FuzzyTripRulesSince';
+
+void writeFuzzyTripRulesSince(XmlBuilder builder, DateTime? since) {
+  if (since == null) return;
+  builder.element(kFuzzyTripRulesSinceElement,
+      nest: since.toUtc().toIso8601String());
+}
+
+DateTime? readFuzzyTripRulesSince(XmlElement vehicle) => DateTime.tryParse(
+    vehicle.findElements(kFuzzyTripRulesSinceElement).firstOrNull?.innerText.trim() ??
+        '');
+
 String? readTankFuelKey(XmlElement vehicle) {
   final text = vehicle.findElements(kTankFuelKeyElement).firstOrNull?.innerText.trim();
   return (text == null || text.isEmpty) ? null : text;

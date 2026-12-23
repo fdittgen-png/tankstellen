@@ -350,6 +350,10 @@ Kraftstoff, den dein Auto über OBD2 *selbst meldet* (PID 5E / 9D), ist gemessen
 
 *Der Tank-Bericht macht die Kalibrierung sichtbar: dieser Tank lief laut Zapfsäule auf 6,4 L/100 km, Aufzeichnungen deckten 81 % davon ab, und der Schätzer lag 39 % zu hoch, bis dieses Fenster ihn korrigiert hat.*
 
+**Wenn eine Zahl nicht reicht.** Ein einzelner Gain korrigiert Stadt und Autobahn gleich, obwohl die Schätzung in der einen zu niedrig und auf der anderen zu hoch liegen kann. Deshalb lernt die App zusätzlich **Fuzzy-Regeln**: je eine Korrektur für Stadt, Landstraße, Autobahn, Last und kalten Motor, gewonnen aus mehreren Volltankungen mit unterschiedlichen Fahrten.
+
+Verwendet werden sie erst, wenn sie sich bewährt haben. Bevor die App aus einer Tankfüllung lernt, sagt sie diese voraus, mit den Regeln und mit dem einzelnen Gain. Nach mindestens fünf solchen Tests, und nur wenn die Regeln deutlich näher an der Zapfsäule liegen, stellen die Fahrtschätzungen auf sie um. Sind sie nicht mehr besser, werden sie wieder abgeschaltet. Die Kalibrierungsseite des Fahrzeugs zeigt den Stand. Die L/100 km der Tankfüllung selbst ändern sich dadurch nie: getankte Liter durch gefahrene Kilometer sind bereits exakt.
+
 ### Warum die Abdeckung nicht verzerrt
 
 Die beiden Zahlen **pro Kilometer** zu vergleichen bedeutet, dass die nicht aufgezeichneten Kilometer schlicht kein Gewicht tragen. Ein Tank, von dem du nur ein Fünftel aufgezeichnet hast, liefert trotzdem ein unverzerrtes Verhältnis — es zählt nur weniger in der Verschmelzung. Deshalb zeigt die App die Abdeckung, statt sie zu verstecken: sie sagt dir, wie sehr du *diesem* Fenster trauen kannst, nicht ob die Kalibrierung gültig ist.
@@ -381,8 +385,8 @@ Getrennt vom Pump-Gain trägt ein Fahrzeug eine **Fahrsituations-Baseline**: was
 
 Jede OBD2-Stichprobe wird einer Fahrsituation zugeordnet und ihrem Topf hinzugefügt. Es gibt zwei Zuordnungsmodi:
 
-- **Regelbasiert** — jede Stichprobe gehört zu genau einer Situation. Klar, aber ein Auto bei 60 km/h springt von Stichprobe zu Stichprobe zwischen „Stadt" und „Autobahn".
-- **Fuzzy** *(Standard)* — jede Stichprobe wird nach Passgenauigkeit auf alle Situationen verteilt. Genau dort glatt, wo regelbasiert springt.
+- **Regelbasiert** *(Standard)* — jede Stichprobe gehört zu genau einer Situation. Klar, aber ein Auto bei 60 km/h springt von Stichprobe zu Stichprobe zwischen „Stadt" und „Autobahn".
+- **Fuzzy** — jede Stichprobe wird nach Passgenauigkeit auf alle Situationen verteilt. Genau dort glatt, wo regelbasiert springt.
 
 ### Was das in der Praxis heißt
 
@@ -1308,7 +1312,7 @@ Jede OBD2-Stichprobe wird einer Fahrsituation zugeordnet: **Leerlauf, Stop & go,
 
 ### Regelbasiert vs. Fuzzy
 
-*Fuzzy ist der Standard und für fast alle die bessere Wahl.*
+*Regelbasiert ist der Standard. Fuzzy ist für fast alle die bessere Wahl.*
 
 - **Regelbasiert** ordnet jede Stichprobe genau einer Situation zu. Vorhersagbar, springt aber von Stichprobe zu Stichprobe zwischen „Stadt" und „Autobahn", wenn du nahe der Grenze fährst — etwa bei 60 km/h.
 - **Fuzzy** verteilt jede Stichprobe nach Passgenauigkeit auf alle Situationen. Genau dort glatt, wo regelbasiert springt, dafür schwerer Stichprobe für Stichprobe nachzuvollziehen.

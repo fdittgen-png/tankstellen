@@ -7073,6 +7073,28 @@ class AppLocalizationsDe extends AppLocalizations {
       'Regelbasiert ordnet jede Fahrprobe genau einer Situation zu. Fuzzy verteilt sie auf alle, je nachdem wie gut sie passen — ruhiger rund um 60 km/h oder bei wechselnden Steigungen, aber langsamer beim Befüllen aller Kategorien.';
 
   @override
+  String get fuzzyTripRulesTitle => 'Fuzzy-Schätzung für Fahrten';
+
+  @override
+  String get fuzzyTripRulesWaiting =>
+      'Lernt, wie dein Auto in der Stadt, auf Landstraßen, auf der Autobahn, unter Last und kalt verbraucht. Dafür braucht es Volltankungen, bei denen mindestens 60 % der Strecke per OBD2 aufgezeichnet sind.';
+
+  @override
+  String fuzzyTripRulesLearning(int tested, int needed) {
+    return 'Lernt noch: $tested von $needed Testtanks. Die Fahrtschätzungen sind noch unverändert.';
+  }
+
+  @override
+  String fuzzyTripRulesNotBetter(int tested, String rules, String gain) {
+    return 'An $tested Tankfüllungen geprüft: $rules % Abweichung von der Zapfsäule, bisherige Methode $gain %. Nicht deutlich besser, daher bleiben die Fahrtschätzungen unverändert.';
+  }
+
+  @override
+  String fuzzyTripRulesActive(int tested, String rules, String gain) {
+    return 'Aktiv. An $tested Tankfüllungen geprüft: $rules % Abweichung von der Zapfsäule statt $gain %.';
+  }
+
+  @override
   String gdprPolicyLink(int version) {
     return 'Datenschutzerklärung (Version $version)';
   }

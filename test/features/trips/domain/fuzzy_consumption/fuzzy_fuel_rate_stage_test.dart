@@ -28,11 +28,11 @@ const _standing = FuzzyConsumptionInput(speedKmh: FuzzyReading(0));
 
 void main() {
   group('the production engine is the neutral one', () {
-    test('kProductionFuzzyEngine carries rules version 1, all neutral', () {
+    test('kProductionFuzzyEngine carries rules version 2, all neutral', () {
       expect(identical(kProductionFuzzyEngine.ruleBase, FuzzyRuleBase.neutral),
           isTrue);
       expect(kProductionFuzzyEngine.version.model, 1);
-      expect(kProductionFuzzyEngine.version.rules, 1);
+      expect(kProductionFuzzyEngine.version.rules, 2);
     });
 
     test('every in-range rate comes back bit-identical, context or not', () {
