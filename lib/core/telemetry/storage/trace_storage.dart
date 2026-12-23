@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../background/alert_scan_journal.dart';
+import '../../storage/hive_boxes.dart';
 import '../health_counters.dart';
 import '../diagnostic_field_policy.dart';
 import '../models/error_trace.dart';
@@ -32,6 +33,21 @@ class TraceStorage {
   /// best-effort: a throw is captured into the section instead of
   /// killing the whole export.
   static final Map<String, Object? Function()> extraExportSections = {};
+  /// Version of the at-rest redaction every stored row has been through.
+  /// [store] redacts on write, so the launch repair only has rows from
+  /// before the policy existed to fix, and needs to run once per version.
+  /// Bump it when [PiiScrubber]'s policy gets stricter; reads and exports
+  /// apply the current policy whatever this says.
+  static const int atRestPolicyVersion = 1;
+
+  /// The `box_schema` key holding the [atRestPolicyVersion] last completed.
+  @visibleForTesting
+  static const String atRestPolicyKey = 'error_traces.redaction';
+
+  static Box<int>? get _schema => Hive.isBoxOpen(HiveBoxes.boxSchema)
+      ? Hive.box<int>(HiveBoxes.boxSchema)
+      : null;
+
   static Future<void> _legacySanitization = Future<void>.value();
 
   /// Completion barrier for diagnostic-only at-rest repair. Init never waits
@@ -40,7 +56,12 @@ class TraceStorage {
 
   static Future<void> init() async {
     final box = await Hive.openBox<dynamic>(_boxName);
-    // Queue repair separately from initialization, in eight-row batches.
+    if (_schema?.get(atRestPolicyKey) == atRestPolicyVersion) {
+      _legacySanitization = Future<void>.value();
+      return;
+    }
+    // Queue repair separately from initialization, one row per event-loop
+    // turn: redacting a full trace costs ~5 ms of UI time.
     // Snapshot keys so later inserts/deletes cannot invalidate an iterator.
     // Cancellation/IO failure leaves the remaining rows for the next init;
     // it never removes a diagnostic or touches another user-data box.
@@ -59,8 +80,9 @@ class TraceStorage {
           );
         }
         if (raw is String) await box.put(keys[i], PiiScrubber.scrubText(raw));
-        if ((i + 1) % 8 == 0) await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
       }
+      await _schema?.put(atRestPolicyKey, atRestPolicyVersion);
     });
     unawaited(
       _legacySanitization.then<void>(
@@ -311,25 +333,31 @@ class TraceStorage {
     return (traces: traces, unparsed: unparsed);
   }
 
-  /// Prune on every error write. The common case (box at or under
-  /// [maxTraces] after the age filter) does exactly ONE deserialise +
-  /// sort pass: the age filter walks the single [getAll] list, then the
-  /// over-cap check is the O(1) [_box.length] — only when the box is
-  /// still over [maxTraces] do we re-fetch for the timestamp sort (#2310,
-  /// was two unconditional `getAll()` passes).
+  /// Prune on every error write, reading only the timestamps.
+  ///
+  /// This used to go through [getAll], which redacts and decodes every
+  /// stored trace — twice once the box is at [maxTraces]. That blocked the
+  /// UI isolate for about half a second per logged error (AOT, x86).
+  /// Rows without a readable timestamp are left alone.
   Future<void> _prune() async {
     final cutoff = DateTime.now().subtract(maxAge);
-    final all = getAll();
-    for (final t in all) {
-      if (t.timestamp.isBefore(cutoff)) await _box.delete(t.id);
-    }
-    // O(1) box-length check — re-deserialise only when still over cap.
-    if (_box.length <= maxTraces) return;
-    final remaining = getAll();
-    if (remaining.length > maxTraces) {
-      for (final t in remaining.sublist(maxTraces)) {
-        await _box.delete(t.id);
+    final expired = <dynamic>[];
+    final kept = <(dynamic, DateTime)>[];
+    for (final key in _box.keys) {
+      final raw = _box.get(key);
+      final stamp = raw is Map ? raw['timestamp'] : null;
+      final at = stamp is String ? DateTime.tryParse(stamp) : null;
+      if (at == null) continue;
+      if (at.isBefore(cutoff)) {
+        expired.add(key);
+      } else {
+        kept.add((key, at));
       }
     }
+    if (kept.length > maxTraces) {
+      kept.sort((a, b) => b.$2.compareTo(a.$2));
+      expired.addAll(kept.skip(maxTraces).map((row) => row.$1));
+    }
+    if (expired.isNotEmpty) await _box.deleteAll(expired);
   }
 }

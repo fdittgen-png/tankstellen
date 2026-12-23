@@ -13,6 +13,7 @@ import 'package:tankstellen/core/telemetry/pii_scrubber.dart';
 import 'package:tankstellen/core/telemetry/storage/trace_storage.dart';
 import 'package:tankstellen/core/telemetry/trace_recorder.dart';
 import 'package:tankstellen/core/telemetry/upload/trace_uploader.dart';
+import 'package:tankstellen/core/storage/hive_boxes.dart';
 import 'package:tankstellen/core/storage/storage_providers.dart';
 import 'package:tankstellen/core/time/app_clock.dart';
 
@@ -261,6 +262,36 @@ void main() {
       expect(storage.getById(_incident)!.id, _incident);
     },
   );
+
+  test('the at-rest repair runs once per policy version, not every launch',
+      () async {
+    final box = Hive.box<dynamic>('error_traces');
+    final schema = await Hive.openBox<int>(HiveBoxes.boxSchema);
+    final raw = jsonDecode(jsonEncode(_trace().toJson()));
+    Future<void> relaunch() async {
+      await TraceStorage.init();
+      await TraceStorage.legacySanitization;
+    }
+
+    await box.put(_incident, raw);
+    await relaunch();
+    expect(schema.get(TraceStorage.atRestPolicyKey),
+        TraceStorage.atRestPolicyVersion);
+    _expectPrivateValuesAbsent(jsonEncode(box.get(_incident)));
+
+    // A raw row planted behind the store's back shows whether the next
+    // launch walked the box again. Reads stay redacted either way.
+    await box.put(_incident, raw);
+    await relaunch();
+    expect(jsonEncode(box.get(_incident)), contains(_mac));
+    _expectPrivateValuesAbsent(jsonEncode(storage.getAll().single.toJson()));
+
+    // An older recorded version means a stricter policy shipped since.
+    await schema.put(
+        TraceStorage.atRestPolicyKey, TraceStorage.atRestPolicyVersion - 1);
+    await relaunch();
+    _expectPrivateValuesAbsent(jsonEncode(box.get(_incident)));
+  });
 
   test(
     'oversized and deeply nested unknown sections are explicitly omitted',
