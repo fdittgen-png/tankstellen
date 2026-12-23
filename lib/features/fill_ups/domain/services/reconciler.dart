@@ -159,8 +159,17 @@ class Reconciler {
     // windowFills = same-vehicle fills in the window + the closing
     // plein. Exclude correction entries so re-running reconciliation
     // doesn't double-count last cycle's gap.
+    //
+    // Fills follow the order and stops of the measured window. Dates alone
+    // cannot separate two fills logged for one picked day.
+    bool isWindowFill(FillUp f) =>
+        isSameFuelStop(f, closingPlein) ||
+        (comparePhysicalFills(f, closingPlein) < 0 &&
+            (previousPlein == null ||
+                (comparePhysicalFills(f, previousPlein) > 0 &&
+                    !isSameFuelStop(f, previousPlein))));
     final windowFills = <FillUp>[
-      ...sameVehicleFills.where((f) => inWindow(f.date)),
+      ...sameVehicleFills.where(isWindowFill),
       closingPlein,
     ]..sort((a, b) => a.date.compareTo(b.date));
 

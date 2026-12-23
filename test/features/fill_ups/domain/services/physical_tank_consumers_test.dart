@@ -126,6 +126,28 @@ void main() {
           );
         });
       }
+      for (final gap in const [
+        Duration.zero,
+        Duration(minutes: 5),
+        Duration(hours: 18),
+      ]) {
+        test('a partial after the full tank adds up, $gap later', () {
+          final fills = [
+            physicalFill('a', 1, 40, 10000),
+            physicalFill('p', 8, 15, 10597, full: false).copyWith(
+              date: DateTime.utc(2026, 1, 8).add(gap),
+            ),
+            physicalFill('b', 8, 27.2, 10597),
+          ];
+          final value = consumer.key == 'fill history consumption'
+              ? EcoScoreCalculator.computeLitersPer100Km(
+                  current: fills.last,
+                  history: fills,
+                )
+              : consumer.value(fills);
+          expect(value, closeTo(7.0686767169, 1e-9));
+        });
+      }
       test('a second purchase at the opening stop is not burned later', () {
         expect(
           consumer.value([
@@ -272,6 +294,18 @@ void main() {
     expect(openingFullTankFor(closing, fills)?.id, 'a');
     expect(physicalTankWindows(fills).closed.single.opening.id, 'a');
     expect(openingFullTankFor(opening, fills), isNull);
+  });
+  test('a partial after the opening full tank is not burned later', () {
+    final windows = physicalTankWindows([
+      physicalFill('a', 1, 40, 10000),
+      physicalFill('b', 8, 30, 10600),
+      physicalFill('p', 8, 12, 10600, full: false).copyWith(
+        date: DateTime.utc(2026, 1, 8, 0, 5),
+      ),
+      physicalFill('c', 15, 36, 11200),
+    ]);
+    expect(windows.closed.map((w) => w.liters), [42, 36]);
+    expect(windows.pending, isEmpty);
   });
   test('another grade bought at the closing stop was not burned', () {
     final period = closedTankPeriods([

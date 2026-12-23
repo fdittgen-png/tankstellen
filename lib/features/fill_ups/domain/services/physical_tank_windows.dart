@@ -72,15 +72,22 @@ const _sameStopWindow = Duration(hours: 12);
 
 /// Two purchases with no driving between them, such as E85 followed by E10
 /// at the next pump. A repeated reading much later is a typo, not a stop.
+/// The calendar day counts too: a picked day is stored as midnight, while a
+/// fill logged on the spot keeps its time.
 bool isSameFuelStop(FillUp a, FillUp b) =>
     hasOdometerReading(a) &&
     a.odometerKm == b.odometerKm &&
-    a.date.difference(b.date).abs() <= _sameStopWindow;
+    (a.date.difference(b.date).abs() <= _sameStopWindow ||
+        _isSameLocalDay(a.date.toLocal(), b.date.toLocal()));
+
+bool _isSameLocalDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
 
 /// The full tank that opens the window ending at [closing], or null when
 /// none is known. It needs an odometer reading, and an earlier purchase at
 /// the closing stop itself is no boundary. Trip linking and reconciliation
-/// use this so their window matches [physicalTankWindows].
+/// use this so their window matches [physicalTankWindows]. It can share the
+/// closing timestamp; no trip can be assigned between those two fills.
 FillUp? openingFullTankFor(FillUp closing, Iterable<FillUp> fills) {
   FillUp? opening;
   for (final f in fills) {
@@ -89,7 +96,7 @@ FillUp? openingFullTankFor(FillUp closing, Iterable<FillUp> fills) {
         f.isCorrection ||
         !f.isFullTank ||
         !hasOdometerReading(f) ||
-        !f.date.isBefore(closing.date) ||
+        comparePhysicalFills(f, closing) >= 0 ||
         isSameFuelStop(f, closing)) {
       continue;
     }
@@ -158,8 +165,10 @@ void _walk(
     return peers.length > 1 && !peers.every(hasOdometerReading);
   }
 
+  final countedAtStop = <String>{};
   for (var i = 0; i < sorted.length; i++) {
     final fill = sorted[i];
+    if (countedAtStop.contains(fill.id)) continue;
     final isPhysicalFull = !fill.isCorrection && fill.isFullTank;
     // The tank was not full yet if the same stop fills it again.
     final isToppedUp =
@@ -174,6 +183,15 @@ void _walk(
         isPhysicalFull && !isToppedUp && hasOdometerReading(fill);
     if (isPhysicalFull && !hasOdometerReading(fill)) {
       rejected.add(PhysicalWindowRejection.invalidOdometer);
+    }
+    if (isBoundary) {
+      // A partial bought after the full tank at the same stop still belongs
+      // to the distance already driven.
+      for (final f in sorted.skip(i + 1)) {
+        if (f.isCorrection || !isSameFuelStop(f, fill)) continue;
+        countedAtStop.add(f.id);
+        inside.add(f);
+      }
     }
     if (opening == null) {
       if (isBoundary) {

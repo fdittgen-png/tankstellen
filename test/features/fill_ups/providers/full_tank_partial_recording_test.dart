@@ -109,6 +109,24 @@ void main() {
     expect(belief.pointEstimate, lessThan(0.1));
   });
 
+  for (final secondDay in [8, 9]) {
+    test('a second, unrecorded tank teaches nothing, day $secondDay', () async {
+      await recordTrip(300, 15);
+      final fills = container.read(fillUpListProvider.notifier);
+      await fills.add(physicalFill('open', 1, 40, 10000));
+      await fills.add(physicalFill('z', 8, 15, 10300));
+      await fills.add(physicalFill('close', secondDay, 36, 10600));
+      expect(container.read(litersPer100KmForFillUpProvider('close')), 12);
+      final car = vehicles.getById('car')!;
+      expect(car.pumpGain, 1);
+      expect(car.pumpGainSamples, 1);
+      final belief = container.read(brokenMapBeliefByVehicleProvider)['car']!;
+      expect(belief.observationCount, 1);
+      expect(belief.pointEstimate, lessThan(0.1));
+      expect(container.read(pendingReconciliationsProvider), isNull);
+    });
+  }
+
   test('the unrecorded drive is the odometer distance left over', () async {
     await recordTrip(420, 21);
     await driveTank(km: 600, liters: 30);

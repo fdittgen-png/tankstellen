@@ -25,8 +25,10 @@ report windows. Purchase totals remain separate; synthetic records are retained.
   backwards still reject the window, because nothing says which one is wrong.
 - Fills at the same instant, such as two entries for one picked day, are ordered
   by odometer. They are ambiguous only when one of them has no reading.
-- Purchases with the same reading within 12 hours are one stop. Their litres add
-  up, and the last full tank of the stop is the boundary.
+- Purchases with the same reading on one day or within 12 hours are one stop. All
+  their litres count in the window that ends there, whatever their order.
+- Trips cannot be assigned between two full tanks with the same timestamp, so the
+  second tank is measured but calibrates nothing.
 - Recorded trips never enter the measured figure. Calibration compares the pump
   over the odometer distance with the recordings over the recorded distance, and
   only when the recordings cover at least 60 % of the tank.

@@ -130,6 +130,10 @@ class FuelTypeEfficiencyAggregator {
         accFor,
         openingContent: _openingContentAt(
           window.opening,
+          // The tank as it left the stop, after any later partial.
+          sorted.lastWhere(
+            (f) => !f.isCorrection && isSameFuelStop(f, window.opening),
+          ),
           blendAfter,
           tankCapacityL,
         ),
@@ -192,12 +196,13 @@ class FuelTypeEfficiencyAggregator {
   /// no grade at all.
   static OpeningContent? _openingContentAt(
     FillUp opening,
+    FillUp lastAtOpeningStop,
     Map<String, TankBlendSnapshot> blendAfter,
     double? tankCapacityL,
   ) {
     if (tankCapacityL == null || tankCapacityL <= 0) return null;
     if (!opening.isFullTank || opening.isCorrection) return null;
-    final after = blendAfter[opening.id];
+    final after = blendAfter[lastAtOpeningStop.id];
     return after == null ? null : OpeningContent.ofBlend(after, tankCapacityL);
   }
 
