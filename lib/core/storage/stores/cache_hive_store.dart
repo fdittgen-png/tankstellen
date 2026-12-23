@@ -8,6 +8,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../data/async_cache_storage.dart';
+import '../../data/cache_maintenance_storage.dart';
 import '../../data/storage_repository.dart';
 import '../../logging/error_logger.dart';
 import '../hive_boxes.dart';
@@ -28,7 +29,8 @@ import '../hive_cache_recovery.dart';
 /// matching the other Hive stores (`RadiusAlertStore`, `PriceSnapshotStore`,
 /// `VelocityAlertCooldown`). The root close-site is fixed in
 /// [HiveBoxes.closeIsolateBoxes]; this is the belt-and-braces reader guard.
-class CacheHiveStore implements AsyncCacheStorage, ItineraryStorage {
+class CacheHiveStore
+    implements AsyncCacheStorage, CacheMaintenanceStorage, ItineraryStorage {
   /// Recovery hook — [HiveCacheRecovery.recover] in production, a fake in
   /// tests (the dead-handle state can't be produced via Hive's public API).
   /// [boxName] selects which Hive box backs this store. Defaults to the
@@ -135,6 +137,17 @@ class CacheHiveStore implements AsyncCacheStorage, ItineraryStorage {
   @override
   Future<void> deleteCacheEntry(String key) =>
       writeWithRecovery((box) => box.delete(key));
+
+  @override
+  Map<dynamic, dynamic>? peekCacheEnvelope(String key) {
+    final raw = _boxOrNull()?.get(key);
+    final data = raw is Map ? raw['data'] : null;
+    return data is Map ? data : null;
+  }
+
+  @override
+  Future<void> deleteCacheEntries(Iterable<String> keys) =>
+      writeWithRecovery((box) => box.deleteAll(keys));
 
   @override
   int get cacheEntryCount => _boxOrNull()?.length ?? 0;

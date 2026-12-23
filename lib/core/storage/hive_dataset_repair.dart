@@ -4,8 +4,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
 
-import 'hive_boxes.dart';
 import '../background/hive_isolate_lock.dart';
+import '../logging/app_log.dart';
+import '../logging/error_logger.dart';
+import 'hive_boxes.dart';
 
 /// Repairs datasets routed into the first-frame cache by the deferred-open
 /// race. Run BEFORE the foreground opens either file. Opening/decoding and
@@ -28,6 +30,32 @@ abstract final class HiveDatasetRepair {
       await schema.put(marker, 1);
     } finally {
       lock.release();
+    }
+  }
+
+  /// Drops datasets written into the first-frame cache AFTER [runOnce] had
+  /// already finished — the motorway exits, which used to be routed there.
+  /// They are downloads and are fetched again into the datasets box when
+  /// next needed. A no-op until [runOnce] has moved the older ones, so
+  /// nothing it still has to rescue is lost. Run after the first frames.
+  static Future<void> dropStrays() async {
+    if (!Hive.isBoxOpen(HiveBoxes.boxSchema) ||
+        !Hive.isBoxOpen(HiveBoxes.cache) ||
+        Hive.box<int>(HiveBoxes.boxSchema).get(marker) != 1) {
+      return;
+    }
+    final cache = Hive.box<dynamic>(HiveBoxes.cache);
+    final strays = cache.keys
+        .whereType<String>()
+        .where((key) => key.startsWith('dataset:'))
+        .toList();
+    if (strays.isEmpty) return;
+    try {
+      await cache.deleteAll(strays);
+    } catch (e, st) {
+      // Housekeeping must not fail the deferred opens it runs behind.
+      log.warn('HiveDatasetRepair: stray datasets could not be dropped',
+          error: e, stack: st, layer: ErrorLayer.storage);
     }
   }
 

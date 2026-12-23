@@ -4,10 +4,12 @@
 import 'dart:io';
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:tankstellen/core/services/persistent_dataset.dart';
 import 'package:tankstellen/core/cache/cache_manager.dart';
+import 'package:tankstellen/core/services/radar/motorway_exits_provider.dart';
 import 'package:tankstellen/core/services/service_result.dart';
 import 'package:tankstellen/core/storage/hive_storage.dart';
 import 'package:tankstellen/core/storage/hive_dataset_repair.dart';
@@ -17,6 +19,7 @@ import 'package:tankstellen/core/storage/hive_boxes.dart';
 import 'package:tankstellen/core/storage/hive_first_frame_boxes.dart';
 import 'package:tankstellen/core/storage/hive_open_timing.dart';
 import 'package:tankstellen/core/storage/hive_schema_migration.dart';
+import 'package:tankstellen/core/storage/storage_providers.dart';
 
 import '../../helpers/hive_temp_dir.dart';
 
@@ -86,6 +89,51 @@ void main() {
       expect(cache.get('dataset:FR:stations'), isNotNull);
     },
   );
+
+  test('motorway exits are read from the datasets box, not the cache box',
+      () async {
+    await HiveFirstFrameBoxes.openAll(null);
+    await Hive.openBox<dynamic>(HiveBoxes.datasets);
+    final container = ProviderContainer(
+        overrides: [storageRepositoryProvider.overrideWithValue(HiveStorage())]);
+    addTearDown(container.dispose);
+    await datasetCacheFor(HiveStorage()).put(
+      'dataset:DE:motorway_exits',
+      {
+        'exits': [
+          {'la': 52.5, 'lo': 13.4, 'r': '7'},
+        ],
+      },
+      ttl: const Duration(days: 365),
+      source: ServiceSource.cache,
+    );
+
+    final exits =
+        await container.read(motorwayExitsServiceProvider).exitsFor('DE');
+
+    expect(exits.single.ref, '7',
+        reason: 'a fresh stored copy must be found without a download');
+    expect(Hive.box<dynamic>(HiveBoxes.cache).keys, isEmpty);
+  });
+
+  test('dropStrays removes late datasets, and only once the repair has run',
+      () async {
+    await HiveFirstFrameBoxes.openAll(null);
+    final cache = Hive.box<dynamic>(HiveBoxes.cache);
+    await cache.put('dataset:DE:motorway_exits', {'data': <String, dynamic>{}});
+    await cache.put('search:x', {'data': <String, dynamic>{}});
+    await cache.put('itineraries', [
+      {'id': 'saved-trip'},
+    ]);
+
+    await HiveDatasetRepair.dropStrays();
+    expect(cache.keys, contains('dataset:DE:motorway_exits'),
+        reason: 'the repair still has to move these into the datasets box');
+
+    await Hive.box<int>(HiveBoxes.boxSchema).put(HiveDatasetRepair.marker, 1);
+    await HiveDatasetRepair.dropStrays();
+    expect(cache.keys, unorderedEquals(['search:x', 'itineraries']));
+  });
 
   test(
     'cold async read waits for encrypted disk data instead of a cache miss',

@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import '../data/cache_maintenance_storage.dart';
 import '../data/storage_repository.dart';
 import 'hive_boxes.dart';
 import 'hive_deferred_user_boxes.dart';
@@ -40,7 +41,7 @@ HiveStorage hiveStorage(Ref ref) {
 /// This class delegates all interface methods to the appropriate store.
 /// Static lifecycle methods (init, loadApiKey) delegate to [HiveBoxes]
 /// and [SettingsHiveStore].
-class HiveStorage implements StorageRepository {
+class HiveStorage implements StorageRepository, CacheMaintenanceStorage {
   final SettingsHiveStore _settings = SettingsHiveStore();
   final FavoritesHiveStore _favorites = FavoritesHiveStore();
   final ProfilesHiveStore _profiles = ProfilesHiveStore();
@@ -248,6 +249,12 @@ class HiveStorage implements StorageRepository {
   Iterable<dynamic> get cacheKeys => _cache.cacheKeys;
   @override
   Future<void> deleteCacheEntry(String key) => _cache.deleteCacheEntry(key);
+  @override
+  Map<dynamic, dynamic>? peekCacheEnvelope(String key) =>
+      _cache.peekCacheEnvelope(key);
+  @override
+  Future<void> deleteCacheEntries(Iterable<String> keys) =>
+      _cache.deleteCacheEntries(keys);
   @override
   int get cacheEntryCount => _cache.cacheEntryCount;
 

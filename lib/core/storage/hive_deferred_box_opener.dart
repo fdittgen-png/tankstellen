@@ -4,6 +4,7 @@
 import 'package:hive/hive.dart';
 
 import 'hive_cipher_loader.dart';
+import 'hive_dataset_repair.dart';
 import 'hive_deferred_user_boxes.dart';
 import 'hive_open_timing.dart';
 import 'hive_schema_migration.dart';
@@ -54,5 +55,6 @@ abstract final class HiveDeferredBoxOpener {
         currentSchemaVersion: schemaVersion,
       );
     }
+    await HiveDatasetRepair.dropStrays();
   }
 }

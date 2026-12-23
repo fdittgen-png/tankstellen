@@ -64,7 +64,7 @@ final class MotorwayExitsServiceProvider
 }
 
 String _$motorwayExitsServiceHash() =>
-    r'8b26b65dc6201b6e77764c49d25fbd5f3a517f4c';
+    r'8ea2381cd42f2d8c116720bc90fa9610483b38fa';
 
 /// The active-country motorway exits currently in memory (#3633).
 ///

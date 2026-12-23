@@ -83,9 +83,8 @@ class HiveSchemaMigration {
   ///
   /// Only keys whose prefix is in [evictableCachePrefixes] are deleted — the
   /// user's saved `itineraries` and any other non-cache key are preserved (the
-  /// cache box is shared). Each delete is independent and best-effort; a delete
-  /// failure must never abort startup, so the loop swallows + logs per-key
-  /// errors rather than letting one bad key block the rest.
+  /// cache box is shared). Best-effort: a delete failure must never abort
+  /// startup, so it is logged and swallowed.
   ///
   /// Called only from [ensureSchemaVersions] after the cache box is open.
   static Future<void> evictStaleCacheOnUpgrade({required String cacheBox}) async {
@@ -96,13 +95,15 @@ class HiveSchemaMigration {
         .whereType<String>()
         .where((k) => evictableCachePrefixes.any(k.startsWith))
         .toList();
-    for (final key in stale) {
-      try {
-        await box.delete(key);
-      } catch (e, st) {
-        log.warn('HiveSchemaMigration: failed to evict stale cache key "$key"',
-            error: e, stack: st, layer: ErrorLayer.storage);
-      }
+    if (stale.isEmpty) return;
+    try {
+      // One write. This runs before the first frame of the first start after
+      // an update, and one delete per key also re-triggered Hive's
+      // compaction every 61 keys, rewriting the whole file each time.
+      await box.deleteAll(stale);
+    } catch (e, st) {
+      log.warn('HiveSchemaMigration: failed to evict the stale cache entries',
+          error: e, stack: st, layer: ErrorLayer.storage);
     }
   }
 }
