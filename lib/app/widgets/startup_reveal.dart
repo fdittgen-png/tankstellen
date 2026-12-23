@@ -18,7 +18,12 @@ const Duration kStartupRevealMinHold = Duration(milliseconds: 350);
 /// permanently-animating widget (an indeterminate spinner) never goes
 /// frame-quiescent, and a wedged provider must not trap the user on the
 /// splash — past this point the app is revealed regardless.
-const Duration kStartupRevealCap = Duration(milliseconds: 2500);
+///
+/// The loading list shimmers, so every launch whose first search is still
+/// waiting for GPS or the network runs into this cap. The overlay is a
+/// motionless frame that swallows taps, which reads as a freeze; the
+/// shimmering list behind it is an honest loading state.
+const Duration kStartupRevealCap = Duration(milliseconds: 1000);
 
 /// Fade-out duration of the reveal itself.
 const Duration kStartupRevealFade = Duration(milliseconds: 250);
