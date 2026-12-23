@@ -74,9 +74,28 @@ jobs:
         # / reports no matching tests, fail loudly with a distinct
         # message so the failure path opens a triage issue rather than
         # the run passing on an empty selector.
+        #
+        # #4643 — name the tagged files. A bare `flutter test --tags` still
+        # compiles every one of the 2000+ test files just to discover that
+        # it carries neither tag, which alone took 25-30 minutes and got
+        # most nights cancelled by the job limit without any report. The
+        # grep may over-select; `--tags` stays the authority on what runs.
+        #
+        # The step limit sits below the job limit on purpose: a step that
+        # times out FAILS, so the triage issue below still opens, while a
+        # job that times out is cancelled and stays silent.
+        timeout-minutes: 20
         run: |
           set -o pipefail
-          flutter test --tags 'flaky || network' 2>&1 | tee test-output.log
+          mapfile -t FILES < <(
+            grep -rlE '@Tags|tags:' test --include='*_test.dart' \
+              | xargs grep -lE "['\"](flaky|network)['\"]" | sort)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "::error::no test file carries the flaky or network tag (#2003)." >&2
+            exit 1
+          fi
+          printf 'Tagged file: %s\n' "${FILES[@]}"
+          flutter test --tags 'flaky || network' "${FILES[@]}" 2>&1 | tee test-output.log
           status=${PIPESTATUS[0]}
           if [ "$status" -eq 79 ] || grep -qiE 'No tests (ran|match)' test-output.log; then
             echo "::error::nightly-flaky tag selector 'flaky || network' matched ZERO tests — regression of the #2003 empty-selector bug." >&2
