@@ -51,7 +51,7 @@ void main() {
       const Scaffold(body: Center(child: CircularProgressIndicator())),
     ));
 
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(kStartupRevealCap ~/ 2);
     expect(find.byType(AnimatedSplash), findsOneWidget,
         reason: 'no quiescence yet and the cap has not elapsed');
 

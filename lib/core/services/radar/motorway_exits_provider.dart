@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../cache/cache_manager.dart';
+import '../../storage/storage_providers.dart';
 import 'motorway_exits.dart';
 import 'motorway_exits_service.dart';
 
@@ -15,7 +16,11 @@ part 'motorway_exits_provider.g.dart';
 /// per-country in-memory datasets and their freshness clocks.
 @Riverpod(keepAlive: true)
 MotorwayExitsService motorwayExitsService(Ref ref) =>
-    MotorwayExitsService(cache: ref.watch(cacheManagerProvider));
+    MotorwayExitsService(
+        // The bulk-dataset store, not the cache box: that one is decoded in
+        // full before the first frame, and a country's exits are up to
+        // ~0.5 MB kept for a year.
+        cache: datasetCacheFor(ref.watch(storageRepositoryProvider)));
 
 /// The active-country motorway exits currently in memory (#3633).
 ///

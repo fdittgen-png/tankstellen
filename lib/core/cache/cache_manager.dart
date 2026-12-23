@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -14,6 +13,7 @@ import '../services/service_result.dart';
 import '../storage/hive_storage.dart';
 import '../storage/storage_providers.dart';
 import 'cache_eviction_policy.dart';
+import 'cache_evictor.dart';
 import 'cache_schema.dart';
 
 export 'cache_eviction_policy.dart' show CacheEvictionPolicy;
@@ -155,7 +155,7 @@ class CacheManager implements AsyncCacheStrategy {
         // entries are exempt from the byte sweep (#3155), so encoding
         // their multi-MB payloads just to stamp a never-read number
         // would be waste — they stay unstamped.
-        if (!key.startsWith('dataset:')) 'bytes': _encodedLength(data),
+        if (!key.startsWith('dataset:')) 'bytes': CacheEvictor.encodedLength(data),
       });
     } on FileSystemException catch (e, st) {
       unawaited(errorLogger.log(ErrorLayer.storage, e, st,
@@ -283,111 +283,10 @@ class CacheManager implements AsyncCacheStrategy {
     return evicted;
   }
 
-  /// #2264 — bounded periodic eviction, replacing the one-shot startup
-  /// 500-key cap. Three passes, cheapest first: (1) expiry (> 3x TTL);
-  /// (2) per-prefix budget — keep the newest [CacheEvictionPolicy.prefixBudget]
-  /// entries per `type:` prefix, so one noisy prefix can't starve the rest;
-  /// (3) global LRU byte ceiling — if total payload size still exceeds
-  /// [CacheEvictionPolicy.maxBytes], evict oldest-first by `storedAt` until
-  /// under it. Persisted `dataset:` entries (the offline backbone) are exempt
-  /// from the byte sweep but still obey their prefix budget. Returns the
+  /// #2264 — bounded eviction, run once per launch after the first frames.
+  /// See [CacheEvictor.evictBounded] for the three passes. Returns the
   /// number of evicted entries; idempotent.
-  Future<int> evictBounded({CacheEvictionPolicy policy = const CacheEvictionPolicy()}) async {
-    var evicted = 0;
-
-    // Snapshot the entries once: (key, entry).
-    final entries = <MapEntry<String, CacheEntry>>[];
-    for (final raw in _storage.cacheKeys.toList()) {
-      if (raw is! String) continue;
-      final entry = get(raw);
-      if (entry == null) continue;
-      entries.add(MapEntry(raw, entry));
-    }
-
-    // Pass 1 — expiry (> 3x TTL). #3668 — `search:` entries are exempt
-    // from the expiry sweep: they are the last-known results the
-    // stale-first paint serves at startup (a week-old price list with the
-    // stale banner beats a skeleton). Pass 2's per-prefix budget and
-    // pass 3's byte ceiling still bound them.
-    final survivors = <MapEntry<String, CacheEntry>>[];
-    for (final e in entries) {
-      if (!e.key.startsWith('search:') && e.value.age > e.value.ttl * 3) {
-        await _storage.deleteCacheEntry(e.key);
-        evicted++;
-      } else {
-        survivors.add(e);
-      }
-    }
-
-    // Pass 2 — per-prefix budget (keep newest, evict oldest beyond budget).
-    final byPrefix = <String, List<MapEntry<String, CacheEntry>>>{};
-    for (final e in survivors) {
-      byPrefix.putIfAbsent(_prefixOf(e.key), () => []).add(e);
-    }
-    final budgeted = <MapEntry<String, CacheEntry>>[];
-    for (final group in byPrefix.values) {
-      group.sort((a, b) => b.value.storedAt.compareTo(a.value.storedAt));
-      for (var i = 0; i < group.length; i++) {
-        if (i < policy.prefixBudget) {
-          budgeted.add(group[i]);
-        } else {
-          await _storage.deleteCacheEntry(group[i].key);
-          evicted++;
-        }
-      }
-    }
-
-    // Pass 3 — global LRU byte ceiling (dataset: entries are protected).
-    //
-    // #3155 — `dataset:` entries are exempt from this sweep (they can never
-    // be evicted by it), so jsonEncode-ing their multi-MB national payloads
-    // into the byte estimate on EVERY pass was pure main-isolate waste — and
-    // counting unevictable bytes against the ceiling could only force out
-    // small per-search entries the budget was meant for. Only the evictable
-    // (non-`dataset:`) entries are sized and folded.
-    final evictable = budgeted
-        .where((e) => !e.key.startsWith('dataset:'))
-        .toList();
-    var totalBytes =
-        evictable.fold<int>(0, (sum, e) => sum + _approxBytes(e.value));
-    if (totalBytes > policy.maxBytes) {
-      evictable
-          .sort((a, b) => a.value.storedAt.compareTo(b.value.storedAt));
-      for (final e in evictable) {
-        if (totalBytes <= policy.maxBytes) break;
-        await _storage.deleteCacheEntry(e.key);
-        totalBytes -= _approxBytes(e.value);
-        evicted++;
-      }
-    }
-
-    return evicted;
-  }
-
-  /// The `type:` prefix of a cache key (everything up to and including the
-  /// first colon), or the whole key when it carries no colon.
-  static String _prefixOf(String key) {
-    final i = key.indexOf(':');
-    return i < 0 ? key : key.substring(0, i + 1);
-  }
-
-  /// Cheap byte estimate for an entry — the byte length stamped at
-  /// `put()` time (#3613), falling back to a one-off re-encode for
-  /// legacy entries persisted before the stamp existed. Good enough to
-  /// drive the LRU ceiling.
-  static int _approxBytes(CacheEntry entry) =>
-      entry.approxBytes ?? _encodedLength(entry.payload);
-
-  /// JSON-encoded length of [payload]; 0 when it can't be encoded (an
-  /// unencodable payload contributes nothing to the byte ceiling —
-  /// pre-#3613 behaviour).
-  static int _encodedLength(Map<String, dynamic> payload) {
-    try {
-      return jsonEncode(payload).length;
-    } catch (e, st) {
-      unawaited(errorLogger.log(ErrorLayer.storage, e, st,
-          context: const {'where': 'CacheManager: payload byte estimate'}));
-      return 0;
-    }
-  }
+  Future<int> evictBounded(
+          {CacheEvictionPolicy policy = const CacheEvictionPolicy()}) =>
+      CacheEvictor(_storage).evictBounded(policy);
 }
