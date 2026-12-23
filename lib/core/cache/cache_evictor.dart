@@ -29,7 +29,7 @@ class CacheEvictor {
   /// [CacheEvictionPolicy.maxBytes]. Returns the number of evicted entries;
   /// idempotent.
   Future<int> evictBounded(CacheEvictionPolicy policy) async {
-    final doomed = <String>[];
+    final doomed = <_Row>[];
 
     // Pass 1 — expiry (> 3x TTL). #3668 — `search:` entries are exempt
     // from the expiry sweep: they are the last-known results the
@@ -42,7 +42,7 @@ class CacheEvictor {
       final row = _rowFor(key);
       if (row == null) continue;
       if (!key.startsWith('search:') && now - row.storedAt > row.ttlMs * 3) {
-        doomed.add(key);
+        doomed.add(row);
       } else {
         byPrefix.putIfAbsent(_prefixOf(key), () => []).add(row);
       }
@@ -54,7 +54,7 @@ class CacheEvictor {
     final evictable = <_Row>[];
     for (final MapEntry(key: prefix, value: group) in byPrefix.entries) {
       group.sort((a, b) => b.storedAt.compareTo(a.storedAt));
-      doomed.addAll(group.skip(policy.prefixBudget).map((r) => r.key));
+      doomed.addAll(group.skip(policy.prefixBudget));
       if (prefix != 'dataset:') evictable.addAll(group.take(policy.prefixBudget));
     }
 
@@ -64,7 +64,7 @@ class CacheEvictor {
       evictable.sort((a, b) => a.storedAt.compareTo(b.storedAt));
       for (final row in evictable) {
         if (totalBytes <= policy.maxBytes) break;
-        doomed.add(row.key);
+        doomed.add(row);
         totalBytes -= row.bytes;
       }
     }
@@ -72,10 +72,14 @@ class CacheEvictor {
     if (doomed.isEmpty) return 0;
     final storage = _storage;
     if (storage is CacheMaintenanceStorage) {
-      await storage.deleteCacheEntries(doomed);
+      final doomedBytes = doomed.fold<int>(0, (sum, r) => sum + r.bytes);
+      await storage.deleteCacheEntries(
+        doomed.map((r) => r.key).toList(),
+        reclaimSpace: doomedBytes >= policy.reclaimBytes,
+      );
     } else {
-      for (final key in doomed) {
-        await storage.deleteCacheEntry(key);
+      for (final row in doomed) {
+        await storage.deleteCacheEntry(row.key);
       }
     }
     return doomed.length;

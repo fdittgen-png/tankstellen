@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../logging/app_log.dart';
 import '../logging/error_logger.dart';
+import 'hive_space_reclaim.dart';
 
 /// Schema-version stamping + on-upgrade migration for the persistent Hive
 /// boxes (#1686 stamp, #2922 cache eviction). Extracted from `hive_boxes.dart`
@@ -101,6 +102,7 @@ class HiveSchemaMigration {
       // an update, and one delete per key also re-triggered Hive's
       // compaction every 61 keys, rewriting the whole file each time.
       await box.deleteAll(stale);
+      await HiveSpaceReclaim.compact(box);
     } catch (e, st) {
       log.warn('HiveSchemaMigration: failed to evict the stale cache entries',
           error: e, stack: st, layer: ErrorLayer.storage);

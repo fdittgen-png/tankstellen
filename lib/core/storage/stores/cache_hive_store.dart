@@ -14,6 +14,7 @@ import '../../logging/error_logger.dart';
 import '../hive_boxes.dart';
 import '../hive_map_coercion.dart';
 import '../hive_cache_recovery.dart';
+import '../hive_space_reclaim.dart';
 
 /// Hive-backed implementation of [CacheStorage] and [ItineraryStorage].
 ///
@@ -146,8 +147,12 @@ class CacheHiveStore
   }
 
   @override
-  Future<void> deleteCacheEntries(Iterable<String> keys) =>
-      writeWithRecovery((box) => box.deleteAll(keys));
+  Future<void> deleteCacheEntries(Iterable<String> keys,
+      {bool reclaimSpace = false}) async {
+    await writeWithRecovery((box) => box.deleteAll(keys));
+    final box = reclaimSpace ? _boxOrNull() : null;
+    if (box != null) await HiveSpaceReclaim.compact(box);
+  }
 
   @override
   int get cacheEntryCount => _boxOrNull()?.length ?? 0;

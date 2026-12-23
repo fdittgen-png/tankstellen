@@ -381,7 +381,8 @@ class FakeHiveStorage implements HiveStorage {
   Map<dynamic, dynamic>? peekCacheEnvelope(String key) => getCachedData(key);
 
   @override
-  Future<void> deleteCacheEntries(Iterable<String> keys) async {
+  Future<void> deleteCacheEntries(Iterable<String> keys,
+      {bool reclaimSpace = false}) async {
     for (final key in keys) {
       await deleteCacheEntry(key);
     }

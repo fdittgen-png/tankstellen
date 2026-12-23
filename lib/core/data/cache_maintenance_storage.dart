@@ -14,6 +14,9 @@ abstract interface class CacheMaintenanceStorage implements CacheStorage {
   /// it. Null when the key is absent or does not hold a cache envelope.
   Map<dynamic, dynamic>? peekCacheEnvelope(String key);
 
-  /// Deletes [keys] in one write, so the store compacts at most once.
-  Future<void> deleteCacheEntries(Iterable<String> keys);
+  /// Deletes [keys] in one write, so the store compacts at most once. With
+  /// [reclaimSpace] the store also shrinks its file right away, instead of
+  /// leaving the dead bytes for the next launch to decode.
+  Future<void> deleteCacheEntries(Iterable<String> keys,
+      {bool reclaimSpace = false});
 }

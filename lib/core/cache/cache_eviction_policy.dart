@@ -21,8 +21,14 @@ class CacheEvictionPolicy {
   /// most recent ~100 searches of 30 stations.
   final int maxBytes;
 
+  /// Evicting at least this many bytes makes the store shrink its file at
+  /// once. Below it, Hive's own rule (more than 60 dead entries) bounds the
+  /// waste, and the file is not rewritten for a few small entries.
+  final int reclaimBytes;
+
   const CacheEvictionPolicy({
     this.prefixBudget = 200,
     this.maxBytes = 3 * 1024 * 1024,
+    this.reclaimBytes = 64 * 1024,
   });
 }

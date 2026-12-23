@@ -76,4 +76,31 @@ void main() {
         unorderedEquals(['search:mid', 'search:new', 'itineraries']));
     expect(HiveStorage().getItineraries().single['id'], 'saved-trip');
   });
+
+  test('a few large evictions shrink the file the next launch reads',
+      () async {
+    // 50 entries of 160 KB: 31 are evicted, below the 60 dead entries at
+    // which Hive would compact by itself.
+    const size = 160 * 1024;
+    for (var i = 0; i < 50; i++) {
+      final row = entry(age: Duration(minutes: i), bytes: size);
+      (row['data']! as Map<String, Object>)['payload'] = {'s': 'x' * size};
+      await box.put('search:$i', row);
+    }
+    await box.put('itineraries', [
+      {'id': 'saved-trip'},
+    ]);
+    final file = File(box.path!);
+    expect(await file.length(), greaterThan(50 * size));
+
+    expect(await _evict(HiveStorage()), 31);
+    expect(await file.length(), lessThan(3.1 * 1024 * 1024));
+
+    // The rewritten file still holds everything that was kept.
+    await box.close();
+    box = await Hive.openBox<dynamic>(HiveBoxes.cache);
+    expect(box.length, 20);
+    expect(box.get('search:0'), isNotNull);
+    expect(HiveStorage().getItineraries().single['id'], 'saved-trip');
+  });
 }

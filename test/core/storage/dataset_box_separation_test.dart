@@ -120,7 +120,9 @@ void main() {
       () async {
     await HiveFirstFrameBoxes.openAll(null);
     final cache = Hive.box<dynamic>(HiveBoxes.cache);
-    await cache.put('dataset:DE:motorway_exits', {'data': <String, dynamic>{}});
+    await cache.put('dataset:DE:motorway_exits', {
+      'data': {'payload': 'x' * 500000},
+    });
     await cache.put('search:x', {'data': <String, dynamic>{}});
     await cache.put('itineraries', [
       {'id': 'saved-trip'},
@@ -133,6 +135,8 @@ void main() {
     await Hive.box<int>(HiveBoxes.boxSchema).put(HiveDatasetRepair.marker, 1);
     await HiveDatasetRepair.dropStrays();
     expect(cache.keys, unorderedEquals(['search:x', 'itineraries']));
+    expect(await File(cache.path!).length(), lessThan(1000),
+        reason: 'the next launch must not decode the dropped bytes');
   });
 
   test(

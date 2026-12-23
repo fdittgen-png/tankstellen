@@ -253,8 +253,9 @@ class HiveStorage implements StorageRepository, CacheMaintenanceStorage {
   Map<dynamic, dynamic>? peekCacheEnvelope(String key) =>
       _cache.peekCacheEnvelope(key);
   @override
-  Future<void> deleteCacheEntries(Iterable<String> keys) =>
-      _cache.deleteCacheEntries(keys);
+  Future<void> deleteCacheEntries(Iterable<String> keys,
+          {bool reclaimSpace = false}) =>
+      _cache.deleteCacheEntries(keys, reclaimSpace: reclaimSpace);
   @override
   int get cacheEntryCount => _cache.cacheEntryCount;
 

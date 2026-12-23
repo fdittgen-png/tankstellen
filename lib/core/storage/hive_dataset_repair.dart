@@ -8,6 +8,7 @@ import '../background/hive_isolate_lock.dart';
 import '../logging/app_log.dart';
 import '../logging/error_logger.dart';
 import 'hive_boxes.dart';
+import 'hive_space_reclaim.dart';
 
 /// Repairs datasets routed into the first-frame cache by the deferred-open
 /// race. Run BEFORE the foreground opens either file. Opening/decoding and
@@ -52,6 +53,7 @@ abstract final class HiveDatasetRepair {
     if (strays.isEmpty) return;
     try {
       await cache.deleteAll(strays);
+      await HiveSpaceReclaim.compact(cache);
     } catch (e, st) {
       // Housekeeping must not fail the deferred opens it runs behind.
       log.warn('HiveDatasetRepair: stray datasets could not be dropped',
