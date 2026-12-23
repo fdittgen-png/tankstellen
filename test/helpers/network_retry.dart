@@ -7,7 +7,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
-import 'package:flutter_test/flutter_test.dart' show TestFailure;
+import 'package:flutter_test/flutter_test.dart' show TestFailure, markTestSkipped;
 
 /// Bounded retry for the `network`-tagged nightly suite (#3096).
 ///
@@ -193,4 +193,29 @@ Future<T> withNetworkDeadline<T>(
   } finally {
     if (!token.isCancelled) token.cancel('Network probe completed');
   }
+}
+
+/// Run [body] against a host that drops connections from data-centre
+/// networks, GitHub runners included (#4644): when no HTTP answer arrives,
+/// mark the test skipped and return null.
+///
+/// Every HTTP answer still reaches the caller or throws, so a retired
+/// service (503) or a changed payload fails as before. So does a rejected
+/// certificate.
+Future<T?> skipWhenHostRefusesRunner<T>(
+  String host,
+  Future<T> Function() body,
+) async {
+  try {
+    return await body();
+  } on TimeoutException {
+    markTestSkipped('$host gave no answer to this network');
+  } on DioException catch (e) {
+    final badCertificate =
+        e.type == DioExceptionType.badCertificate ||
+        '${e.error}'.contains('CERTIFICATE');
+    if (e.response != null || badCertificate) rethrow;
+    markTestSkipped('$host refused the connection: ${e.type.name}');
+  }
+  return null;
 }

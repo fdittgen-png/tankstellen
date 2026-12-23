@@ -1175,6 +1175,33 @@ void main() {
       );
     });
   });
+  group('scheduled failures stay visible and readable', () {
+    String read(String n) => File('.github/workflows/$n').readAsStringSync();
+
+    test('the nightly suite compiles only tagged files and fails, not '
+        'cancels, on a timeout (#4643)', () {
+      final suite = _jobBody(read('nightly-flaky.yml'), 'flaky-suite');
+      expect(suite, contains(r'"${FILES[@]}"'));
+      final limits = RegExp(r'timeout-minutes: (\d+)')
+          .allMatches(suite)
+          .map((m) => int.parse(m.group(1)!))
+          .toList();
+      expect(limits, hasLength(2));
+      expect(limits.last, lessThan(limits.first),
+          reason: 'a job-level timeout cancels the job, and the triage '
+              'issue only opens on failure()');
+    });
+
+    test('the train reports finished job logs into one issue (#4655)', () {
+      final notify = _jobBody(read('release-train.yml'), 'notify');
+      expect(notify, isNot(contains('gh run view "')),
+          reason: 'it refuses logs while the run is in progress');
+      expect(notify, contains(r'actions/jobs/$JOB_ID/logs'));
+      expect(notify, contains('gh issue comment'));
+      expect(notify, contains('gh issue close'));
+    });
+  });
+
   group('#4161 — production promotion is gated on a driven artifact', () {
     late String train;
 

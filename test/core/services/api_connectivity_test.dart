@@ -6,6 +6,8 @@ library;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tankstellen/features/station_services/argentina/argentina_station_service.dart';
+import 'package:tankstellen/features/station_services/spain/miteco_station_service.dart';
 import '../../helpers/network_retry.dart';
 import '../../helpers/silence_error_logger.dart';
 
@@ -114,21 +116,18 @@ void main() {
     });
 
     test('Spain — MITECO API is reachable and returns stations', () async {
-      // Fetch province list first
-      final provincesResponse = await dio.get<dynamic>(
-        'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes'
-        '/PreciosCarburantes/Listados/Provincias/',
+      // The request the app makes, for Madrid (province 28).
+      final stationsResponse = await skipWhenHostRefusesRunner(
+        'energia.serviciosmin.gob.es',
+        () => withNetworkDeadline(
+          (token) => dio.get<dynamic>(
+            '${MitecoStationService.defaultBaseUrl}'
+            '${MitecoStationService.provinceFilterPath}/28',
+            cancelToken: token,
+          ),
+        ),
       );
-
-      expect(provincesResponse.statusCode, 200);
-      expect(provincesResponse.data, isA<List<dynamic>>());
-      expect((provincesResponse.data as List).length, greaterThan(40));
-
-      // Fetch stations for Madrid (province 28)
-      final stationsResponse = await dio.get<dynamic>(
-        'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes'
-        '/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/28',
-      );
+      if (stationsResponse == null) return;
 
       expect(stationsResponse.statusCode, 200);
       expect(stationsResponse.data, isA<Map<dynamic, dynamic>>());
@@ -279,16 +278,17 @@ void main() {
 
         addTearDown(() => csvDio.close(force: true));
 
-        final response = await withNetworkDeadline(
-          (token) => csvDio.get<String>(
-            'http://datos.energia.gob.ar/dataset/'
-            '1c181390-5045-475e-94dc-410429be4b17/resource/'
-            '80ac25de-a44a-4445-9215-090cf55cfda5/download/'
-            'precios-en-surtidor-resolucin-3142016.csv',
-            options: Options(headers: {'Range': 'bytes=0-4096'}),
-            cancelToken: token,
+        final response = await skipWhenHostRefusesRunner(
+          'datos.energia.gob.ar',
+          () => withNetworkDeadline(
+            (token) => csvDio.get<String>(
+              ArgentinaStationService.defaultCsvUrl,
+              options: Options(headers: {'Range': 'bytes=0-4096'}),
+              cancelToken: token,
+            ),
           ),
         );
+        if (response == null) return;
 
         expect(response.statusCode, anyOf(200, 206));
         final csv = response.data!;

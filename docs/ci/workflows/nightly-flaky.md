@@ -7,7 +7,7 @@
 
 [Workflow source](../../../.github/workflows/nightly-flaky.yml) · [CI usage](../CI_USAGE.md) · [All workflows](../../../.github/workflows/README.md)
 
-Runs flaky OR network tests, which are excluded from deterministic PR CI. Zero matches fail. A second job checks decomposition-issue references. These jobs can create/close triage issues; they are not PR gates.
+Runs flaky OR network tests, which are excluded from deterministic PR CI. Only the files that carry a tag are compiled. Zero matches fail, and so does a suite that runs past its 20-minute step limit. A second job checks decomposition-issue references. These jobs can create/close triage issues; they are not PR gates.
 
 | Property | Contract |
 |---|---|

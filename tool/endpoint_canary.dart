@@ -56,6 +56,7 @@ class CanaryTarget {
     this.bodyMarker,
     this.headers = const {},
     this.skip,
+    this.refusesRunners = false,
     this.note = '',
   });
 
@@ -81,6 +82,11 @@ class CanaryTarget {
 
   /// Non-null → target is skipped (reported, never failed).
   final SkipReason? skip;
+
+  /// The host drops connections from GitHub runners but serves real users.
+  /// A connection that never opens is then reported as unverified. Any HTTP
+  /// answer is still judged, so a retired service (503, soft-404) is DEAD.
+  final bool refusesRunners;
 
   /// Context: issue refs, key requirements, source service file.
   final String note;
@@ -121,11 +127,16 @@ const List<CanaryTarget> targets = [
   CanaryTarget(
     country: 'ES',
     name: 'Geoportal Gasolineras (MITECO)',
-    url: 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes'
-        '/PreciosCarburantes/Listados/Provincias/',
-    bodyMarker: '"Provincia"',
-    note: 'spain/miteco_station_service.dart — probes the small Provincias '
-        'listing instead of the multi-MB station dump.',
+    // Melilla (52): the request the app really makes, on one of the two
+    // smallest provinces, so the response stays tiny (#4644).
+    url: 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes'
+        '/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/52',
+    bodyMarker: '"ListaEESSPrecio"',
+    refusesRunners: true,
+    note: 'spain/miteco_station_service.dart — probes the per-province '
+        'station request the app makes, for the small province of Melilla. '
+        'The host times out from GitHub runners (#4644), so check it from a '
+        'home connection when touching the ES service.',
   ),
   CanaryTarget(
     country: 'IT',
@@ -278,11 +289,30 @@ const String _userAgent =
 const int _maxBodyBytes = 64 * 1024;
 
 class ProbeResult {
-  const ProbeResult(this.target, {required this.ok, required this.detail});
+  const ProbeResult(
+    this.target, {
+    required this.ok,
+    required this.detail,
+    this.unverified = false,
+  });
   final CanaryTarget target;
   final bool ok;
   final String detail;
+
+  /// No connection from this network, which [CanaryTarget.refusesRunners]
+  /// expects: neither healthy nor dead.
+  final bool unverified;
+
+  String get label => unverified ? 'UNVERIFIED' : (ok ? 'OK' : 'DEAD');
 }
+
+/// A probe that got no HTTP answer at all.
+ProbeResult _noAnswer(CanaryTarget t, String detail) => ProbeResult(
+      t,
+      ok: t.refusesRunners,
+      unverified: t.refusesRunners,
+      detail: detail,
+    );
 
 Future<ProbeResult> probe(CanaryTarget t, Duration timeout) async {
   final client = HttpClient()..userAgent = _userAgent;
@@ -321,8 +351,15 @@ Future<ProbeResult> probe(CanaryTarget t, Duration timeout) async {
     }
     return ProbeResult(t, ok: true, detail: 'HTTP $status, marker found');
   } on TimeoutException {
-    return ProbeResult(t,
-        ok: false, detail: 'timeout after ${timeout.inSeconds}s');
+    return _noAnswer(t, 'timeout after ${timeout.inSeconds}s');
+  } on SocketException catch (e) {
+    return _noAnswer(t, e.toString().split('\n').first);
+  } on HandshakeException catch (e) {
+    final detail = e.toString().split('\n').first;
+    // A dropped TLS handshake is no answer; a rejected certificate is one.
+    return '$e'.contains('CERTIFICATE')
+        ? ProbeResult(t, ok: false, detail: detail)
+        : _noAnswer(t, detail);
   } catch (e) {
     return ProbeResult(t, ok: false, detail: e.toString().split('\n').first);
   } finally {
@@ -342,13 +379,14 @@ String buildMarkdown(List<ProbeResult> results, List<CanaryTarget> skipped) {
     ..writeln('## Endpoint canary report')
     ..writeln()
     ..writeln('Probed ${results.length} live endpoints, '
+        '${results.where((r) => r.unverified).length} unverified, '
         '${skipped.length} skipped, **${failed.length} dead**.')
     ..writeln()
     ..writeln('| Country | Provider | Status | Detail |')
     ..writeln('|---|---|---|---|');
   for (final r in results) {
     b.writeln('| ${r.target.country} | ${r.target.name} | '
-        '${r.ok ? 'OK' : 'DEAD'} | ${r.detail} |');
+        '${r.label} | ${r.detail} |');
   }
   for (final t in skipped) {
     b.writeln('| ${t.country} | ${t.name} | ${_skipLabel(t.skip!)} | '
@@ -412,7 +450,7 @@ Future<int> run(List<String> args) async {
       await Future.wait(active.map((t) => probe(t, timeout)));
 
   for (final r in results) {
-    stdout.writeln('${r.ok ? 'OK  ' : 'DEAD'} ${r.target.country.padRight(3)} '
+    stdout.writeln('${r.label.padRight(4)} ${r.target.country.padRight(3)} '
         '${r.target.name}: ${r.detail}');
   }
   for (final t in skipped) {
@@ -426,8 +464,10 @@ Future<int> run(List<String> args) async {
   }
 
   final deadCount = results.where((r) => !r.ok).length;
-  stdout.writeln('Canary summary: ${results.length - deadCount}/'
-      '${results.length} live endpoints healthy, '
+  final unverified = results.where((r) => r.unverified).length;
+  stdout.writeln('Canary summary: '
+      '${results.length - deadCount - unverified}/'
+      '${results.length} live endpoints healthy, $unverified unverified, '
       '${skipped.length} skipped, $deadCount dead.');
   return deadCount == 0 ? 0 : 1;
 }

@@ -189,7 +189,20 @@ jobs:
         env:
           # #3740 — keystore password scoped to the only step that needs it.
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: flutter build appbundle --release --flavor play --build-number=${{ steps.bn.outputs.build_number }} ${{ (vars.FGS_FORM_APPROVED == 'true' || inputs.fgs_bundle == true) && '--dart-define=FGS_FORM_APPROVED=true' || '' }}
+        # #4649 — Maven Central answered 429 (Too Many Requests) and cost a
+        # nightly upload; Flutter's own retry follows within seconds and hits
+        # the same limit. Wait and retry once, for download failures only.
+        run: |
+          set -o pipefail
+          build() {
+            flutter build appbundle --release --flavor play --build-number=${{ steps.bn.outputs.build_number }} ${{ (vars.FGS_FORM_APPROVED == 'true' || inputs.fgs_bundle == true) && '--dart-define=FGS_FORM_APPROVED=true' || '' }} 2>&1 | tee "$RUNNER_TEMP/build-aab.log"
+          }
+          if ! build; then
+            grep -qE 'Received status code (429|5[0-9]{2}) from server' "$RUNNER_TEMP/build-aab.log" || exit 1
+            echo "::warning::A Gradle repository refused a download; retrying in 120 s (#4649)."
+            sleep 120
+            build
+          fi
 
       # #3661 — size visible on every build; fails on an implausibly
       # small artifact (llmwiki page 25).
