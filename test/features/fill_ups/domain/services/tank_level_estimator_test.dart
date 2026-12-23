@@ -330,6 +330,30 @@ void main() {
           fill(date: DateTime(2026, 4, 1), liters: 45, odometerKm: 100000),
         ];
 
+    test('a second purchase at the same stop keeps the range (#4656)', () {
+      final e = estimateTankLevel(
+        vehicle: vehicle,
+        fillUps: [
+          fill(
+            date: DateTime(2026, 1, 20, 9, 5),
+            liters: 5,
+            odometerKm: 11200,
+            isFullTank: false,
+          ),
+          fill(
+            date: DateTime(2026, 1, 20, 9),
+            liters: 5,
+            odometerKm: 11200,
+            isFullTank: false,
+          ),
+          fill(date: DateTime(2026, 1, 10), liters: 60, odometerKm: 11000),
+          fill(date: DateTime(2026, 1, 1), liters: 40, odometerKm: 10000),
+        ],
+      );
+      // 50 L at 6 L/100 km, minus 200 km, plus 10 L.
+      expect(e.rangeKm, closeTo(800, 0.1));
+    });
+
     test('rangeKmLastInterval projects at the LAST closed window\'s '
         'L/100 km; rangeKm keeps the long-run average', () {
       final e = estimateTankLevel(vehicle: vehicle, fillUps: twoWindows());

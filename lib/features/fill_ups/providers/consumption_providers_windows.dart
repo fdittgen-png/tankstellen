@@ -65,55 +65,23 @@ mixin _FillUpListWindows on _$FillUpList {
     }
   }
 
+  /// The exact full-to-full window that [closing] closes, or null when it
+  /// closes none. Legacy fills without a vehicle count, as in the report.
+  PhysicalTankWindow? _tankWindowClosedBy(FillUp closing) =>
+      physicalTankWindows([
+        for (final f in ref.read(fillUpRepositoryProvider).getAll())
+          if (f.vehicleId == closing.vehicleId || f.vehicleId == null) f,
+      ]).closed.where((w) => w.closing.id == closing.id).firstOrNull;
 
-  /// Sum the [TripSummary.distanceKm] across every trip in the same
-  /// plein-to-plein window the [Reconciler] uses. Inlined here so the
-  /// reconciler can stay pure and free of the L/100 km derivation.
-  double _windowDistanceKm({
-    required FillUp closingPlein,
-    required List<FillUp> allFillUpsForVehicle,
-    required List<TripSummary> tripsForVehicle,
-  }) {
-    final vehicleId = closingPlein.vehicleId;
-    final sameVehicleFills = allFillUpsForVehicle
-        .where(
-          (f) =>
-              f.vehicleId == vehicleId &&
-              !f.isCorrection &&
-              f.id != closingPlein.id,
-        )
-        .toList()
-      ..sort((a, b) => a.date.compareTo(b.date));
-    FillUp? previousPlein;
-    for (final f in sameVehicleFills) {
-      if (!f.date.isBefore(closingPlein.date)) continue;
-      if (!f.isFullTank) continue;
-      if (previousPlein == null || f.date.isAfter(previousPlein.date)) {
-        previousPlein = f;
-      }
-    }
-    DateTime windowStart;
-    bool inclusiveLower;
-    if (previousPlein != null) {
-      windowStart = previousPlein.date;
-      inclusiveLower = false;
-    } else {
-      windowStart = sameVehicleFills.isEmpty
-          ? closingPlein.date
-          : sameVehicleFills.first.date;
-      inclusiveLower = true;
-    }
-    double sum = 0;
-    for (final t in tripsForVehicle) {
-      final when = t.startedAt;
-      if (when == null) continue;
-      final afterStart = inclusiveLower
-          ? !when.isBefore(windowStart)
-          : when.isAfter(windowStart);
-      if (!afterStart) continue;
-      if (when.isAfter(closingPlein.date)) continue;
-      sum += t.distanceKm;
-    }
-    return sum;
+  /// The recorded trips linked to [closing]. Synthetic trips stand in for
+  /// missing recordings, so they are left out.
+  List<TripSummary> _recordedTripsOf(FillUp closing) {
+    final linked = closing.linkedTripIds.toSet();
+    return [
+      for (final e
+          in ref.read(tripHistoryRepositoryProvider)?.loadSummaries() ??
+              const <TripHistoryEntry>[])
+        if (linked.contains(e.id) && !e.summary.isVirtual) e.summary,
+    ];
   }
 }

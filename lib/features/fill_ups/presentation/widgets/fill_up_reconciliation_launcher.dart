@@ -99,11 +99,16 @@ Future<void> runReconciliationWorkflow({
 }
 
 /// Seed the editable "how far was the unrecorded drive?" field (#2444).
-/// We can't know the exact missing distance, so we estimate it from the
-/// gap litres at a nominal mid-range consumption (7 L/100 km) — the user
-/// adjusts it in the workflow. Rounded to the nearest km so the prefill
-/// reads cleanly.
+/// The odometer distance that no recorded trip covers answers it. When the
+/// recordings cover the whole window, or it has no measured distance, the
+/// gap litres are converted at the tank's own consumption, or at a nominal
+/// 7 L/100 km. Rounded to the nearest km so the prefill reads cleanly.
 double virtualDistanceEstimateKm(PendingReconciliation pending) {
   const nominalLPer100Km = 7.0;
-  return (pending.gap / nominalLPer100Km * 100).roundToDouble();
+  final unrecordedKm = pending.unrecordedKm;
+  if (unrecordedKm != null && unrecordedKm >= 1) {
+    return unrecordedKm.roundToDouble();
+  }
+  final rate = pending.measuredLPer100Km ?? nominalLPer100Km;
+  return (pending.gap / rate * 100).roundToDouble();
 }

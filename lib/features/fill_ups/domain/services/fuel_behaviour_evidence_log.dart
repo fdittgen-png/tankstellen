@@ -17,7 +17,7 @@ import '../../../../core/services/co2_calculator.dart';
 import '../../../trips/api.dart';
 import '../entities/fill_up.dart';
 import 'tank_blend_event_log.dart';
-import 'tank_report.dart';
+import 'physical_tank_windows.dart';
 
 /// Learns [vehicleId]'s [FuelBehaviourProfile] from the recorded history
 /// (#4276). Read-only over fill-ups and trips; nothing is persisted, so an
@@ -117,7 +117,7 @@ List<TripFuelEvidence> tripFuelEvidenceFor({
 }
 
 /// [vehicleId]'s valid full-to-full windows as reference evidence (#4276):
-/// the tank report's own walk ([closedTankPeriods]), kept only when the
+/// the tank report's own walk ([physicalTankWindows]), kept only when the
 /// window OPENS on a real full tank — a window opening on the first,
 /// partial fill does not know what was already in the tank.
 ///
@@ -136,20 +136,17 @@ List<FillWindowEvidence> fillWindowEvidenceFor({
     for (final f in fillUps)
       if (f.vehicleId == vehicleId && seen.add(f.id)) f,
   ];
-  bool inside(FillUp f, TankPeriod p) =>
-      !f.isCorrection &&
-      f.date.isAfter(p.opening.date) &&
-      !f.date.isAfter(p.closing.date);
+  Iterable<FillUp> pumped(PhysicalTankWindow w) =>
+      w.fills.where((f) => !f.isCorrection);
   // A fill without a price makes the window's cost a partial sum, which
   // would read as a cheap tank. Its cost is unknown instead.
-  bool fullyPriced(TankPeriod p) =>
-      scoped.every((f) => !inside(f, p) || f.totalCost > 0);
-  MoneyTally tallyOf(TankPeriod p) => MoneyTally.of([
-        for (final f in scoped)
-          if (inside(f, p) && f.totalCost > 0) f.bookedSpend, // #4437
+  bool fullyPriced(PhysicalTankWindow w) =>
+      pumped(w).every((f) => f.totalCost > 0);
+  MoneyTally tallyOf(PhysicalTankWindow w) => MoneyTally.of([
+        for (final f in pumped(w)) f.bookedSpend, // #4437
       ]);
   return [
-    for (final p in closedTankPeriods(scoped))
+    for (final p in physicalTankWindows(scoped).closed)
       if (p.opening.isFullTank &&
           !p.opening.isCorrection &&
           p.closing.date.isAfter(p.opening.date) &&
@@ -160,7 +157,7 @@ List<FillWindowEvidence> fillWindowEvidenceFor({
 
 /// One window, with a cost only when [tally] names a single denomination
 /// — never a cross-currency sum and never today's currency assumed.
-FillWindowEvidence _windowEvidence(TankPeriod p, MoneyTally? tally) {
+FillWindowEvidence _windowEvidence(PhysicalTankWindow p, MoneyTally? tally) {
   final denominable = tally != null && tally.isSingleDenomination;
   return FillWindowEvidence(
     id: p.closing.id,

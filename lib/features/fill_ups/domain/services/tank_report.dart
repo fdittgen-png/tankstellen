@@ -189,6 +189,8 @@ List<TankPeriod> closedTankPeriods(List<FillUp> fillUps) => [
         (f) =>
             !f.isCorrection &&
             f.id != window.closing.id &&
+            // Bought at the closing stop: it fills the next tank.
+            !isSameFuelStop(f, window.closing) &&
             f.fuelType != window.opening.fuelType,
       ),
       pumpedCost: window.fills

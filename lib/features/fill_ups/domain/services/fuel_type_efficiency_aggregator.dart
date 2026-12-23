@@ -130,6 +130,10 @@ class FuelTypeEfficiencyAggregator {
         accFor,
         openingContent: _openingContentAt(
           window.opening,
+          // The tank as it left the stop, after any later partial.
+          sorted.lastWhere(
+            (f) => !f.isCorrection && isSameFuelStop(f, window.opening),
+          ),
           blendAfter,
           tankCapacityL,
         ),
@@ -192,12 +196,13 @@ class FuelTypeEfficiencyAggregator {
   /// no grade at all.
   static OpeningContent? _openingContentAt(
     FillUp opening,
+    FillUp lastAtOpeningStop,
     Map<String, TankBlendSnapshot> blendAfter,
     double? tankCapacityL,
   ) {
     if (tankCapacityL == null || tankCapacityL <= 0) return null;
     if (!opening.isFullTank || opening.isCorrection) return null;
-    final after = blendAfter[opening.id];
+    final after = blendAfter[lastAtOpeningStop.id];
     return after == null ? null : OpeningContent.ofBlend(after, tankCapacityL);
   }
 
@@ -227,12 +232,15 @@ class FuelTypeEfficiencyAggregator {
     if (contributing.every((f) => f.isCorrection)) return;
 
     // v3: only the fills strictly inside the interval join the burned-tank
-    // tally; the closing plein (always the last contributing entry) refuels
-    // the NEXT tank.
+    // tally; the closing plein (always the last contributing entry) and
+    // anything else bought at that stop refuel the NEXT tank.
     var tally = openingContent == null
         ? null
         : _tally(
-            contributing.sublist(0, contributing.length - 1),
+            [
+              for (final f in contributing.take(contributing.length - 1))
+                if (!isSameFuelStop(f, contributing.last)) f,
+            ],
             from: openingContent,
           );
     var bucket = tally == null

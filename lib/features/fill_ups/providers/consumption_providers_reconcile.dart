@@ -7,7 +7,7 @@ part of 'consumption_providers.dart';
 /// half of [FillUpList], split out of `consumption_providers.dart` as a
 /// `part` mixin to satisfy the #1680 file-length ratchet. Move-only:
 /// behaviour preserved verbatim. Constrained `on _FillUpListWindows`
-/// because [_reconcileTripVsPump] reuses its window-distance math.
+/// because both halves read its tank window.
 mixin _FillUpListReconcile on _FillUpListWindows {
   /// #1361 — synthesise a correction fill-up when the closing plein's
   /// pumped volume exceeds the OBD-integrated trip fuel by more than
@@ -17,12 +17,12 @@ mixin _FillUpListReconcile on _FillUpListWindows {
   /// when the trip-history repository isn't available. Errors are
   /// swallowed — a failed reconciliation must not break the save flow.
   ///
-  /// Returns the [_TripVsPumpReconciliation] outcome so downstream
+  /// Returns the [ReconciliationResult] so downstream
   /// hooks (#1423 phase 3 broken-MAP belief) can score the same
   /// reconciliation without redoing the window math. Returns `null`
   /// when reconciliation was skipped (partial fill, no vehicle,
   /// missing trip-history repo, throw).
-  Future<_TripVsPumpReconciliation?> _reconcileTripVsPump(
+  Future<ReconciliationResult?> _reconcileTripVsPump(
     FillUp fillUp,
   ) async {
     if (fillUp.isCorrection) return null;
@@ -57,11 +57,18 @@ mixin _FillUpListReconcile on _FillUpListWindows {
         // workflow, which then calls [applyReconciliation] (Path A) or
         // [applyVirtualTrajet] (Path B), or leaves the gap intact on
         // "Decide later".
+        final window = _tankWindowClosedBy(fillUp);
+        final recordedKm = _recordedTripsOf(fillUp)
+            .fold(0.0, (sum, t) => sum + t.distanceKm);
         final pending = PendingReconciliation.fromCorrection(
           correction: correction,
           pumped: result.pumped,
           consumed: result.consumed,
           gap: result.gap,
+          unrecordedKm: window == null
+              ? null
+              : math.max(0.0, window.distanceKm - recordedKm),
+          measuredLPer100Km: window?.lPer100Km,
         );
         ref.read(pendingReconciliationsProvider.notifier).set(pending);
       } else {
@@ -80,20 +87,7 @@ mixin _FillUpListReconcile on _FillUpListWindows {
           ref.read(pendingReconciliationsProvider.notifier).set(null);
         }
       }
-      // Sum the window-trip distances — used by the broken-MAP hook
-      // to convert pumped/consumed litres into L/100 km. Mirrors the
-      // window logic inside [Reconciler.reconcile]; we don't reach
-      // into the result for it because the reconciler stays pure (no
-      // distance field on [ReconciliationResult]).
-      final windowDistanceKm = _windowDistanceKm(
-        closingPlein: fillUp,
-        allFillUpsForVehicle: allFills,
-        tripsForVehicle: trips,
-      );
-      return _TripVsPumpReconciliation(
-        result: result,
-        windowDistanceKm: windowDistanceKm,
-      );
+      return result;
     } catch (e, st) {
       unawaited(errorLogger.log(ErrorLayer.providers, e, st, context: const {'where': 'FillUpList: trip-vs-pump reconciliation failed'}));
       return null;
@@ -149,36 +143,43 @@ mixin _FillUpListReconcile on _FillUpListWindows {
   /// #1423 phase 3 — fold the plein-complet observation into the
   /// broken-MAP belief. No-op when the trip-vs-pump reconciler didn't
   /// produce a usable pumped/consumed pair, when the closing fill
-  /// isn't a plein, or when the window distance is too small to form
-  /// a meaningful L/100 km. Errors are swallowed — a broken-MAP
-  /// scoring failure must not break the save flow.
+  /// isn't a plein, or when it closes no measured tank window. Pump and
+  /// recordings are each divided by their own distance, so an unrecorded
+  /// drive never looks like a sensor fault, and a thin recording is no
+  /// evidence. Errors are swallowed so the save flow never breaks.
   Future<void> _recordBrokenMapObservation({
     required FillUp fillUp,
-    required _TripVsPumpReconciliation? reconciliation,
+    required ReconciliationResult? reconciliation,
     required double? proposedEta,
   }) async {
     if (reconciliation == null) return;
     final vehicleId = fillUp.vehicleId;
     if (vehicleId == null) return;
     if (!fillUp.isFullTank || fillUp.isCorrection) return;
-    final result = reconciliation.result;
     // Only fold in observations where both sides of the ratio are
     // populated. skippedNoTrips means consumed = 0 (degenerate), and
     // clampedNegative means the integrator over-reported (the
     // discrepancy score isn't meaningful in that direction).
-    if (result.action != ReconciliationAction.created &&
-        result.action != ReconciliationAction.skippedBelowThreshold) {
+    if (reconciliation.action != ReconciliationAction.created &&
+        reconciliation.action != ReconciliationAction.skippedBelowThreshold) {
       return;
     }
-    if (result.consumed <= 0) return;
-    final distance = reconciliation.windowDistanceKm;
-    if (distance <= 0) return;
     try {
+      final window = _tankWindowClosedBy(fillUp);
+      if (window == null) return;
+      var recordedLiters = 0.0, recordedKm = 0.0;
+      for (final t in _recordedTripsOf(fillUp)) {
+        final liters = tripConsumedLitersOrNull(t);
+        if (liters == null || liters <= 0 || t.distanceKm <= 0) continue;
+        recordedLiters += liters;
+        recordedKm += t.distanceKm;
+      }
+      if (recordedKm < window.distanceKm * kTankCalibrationMinCoverage) return;
       final detector = ref.read(brokenMapDetectorProvider);
       final beliefs = ref.read(brokenMapBeliefByVehicleProvider.notifier);
       final prior = beliefs.beliefFor(vehicleId);
-      final reconciledLPer100km = result.pumped * 100.0 / distance;
-      final estimatedLPer100km = result.consumed * 100.0 / distance;
+      final reconciledLPer100km = window.lPer100Km;
+      final estimatedLPer100km = recordedLiters * 100.0 / recordedKm;
       // #1424 deliverable F — resolve the active vehicle's catalog
       // entry so the updater can apply the induction-class Bayes-factor
       // adjustment. `null` is acceptable (legacy profiles, or rows
@@ -262,18 +263,4 @@ mixin _FillUpListReconcile on _FillUpListWindows {
     }
     return best;
   }
-}
-
-/// Bundle the [Reconciler] outcome with the per-window distance the
-/// broken-MAP hook (#1423 phase 3) needs to convert pumped/consumed
-/// litres into L/100 km. Private to this file — the public reconciler
-/// stays distance-agnostic.
-class _TripVsPumpReconciliation {
-  final ReconciliationResult result;
-  final double windowDistanceKm;
-
-  const _TripVsPumpReconciliation({
-    required this.result,
-    required this.windowDistanceKm,
-  });
 }

@@ -53,6 +53,13 @@ class PendingReconciliation {
   /// (vehicle-less fills never reach the detector's created branch).
   final String? vehicleId;
 
+  /// Odometer distance of the window that no recorded trip covers, or null
+  /// when the window has no measured distance.
+  final double? unrecordedKm;
+
+  /// The window's exact consumption, or null as for [unrecordedKm].
+  final double? measuredLPer100Km;
+
   const PendingReconciliation({
     required this.correction,
     required this.pumped,
@@ -61,6 +68,8 @@ class PendingReconciliation {
     required this.windowMidpointDate,
     required this.windowMidpointOdometerKm,
     required this.vehicleId,
+    this.unrecordedKm,
+    this.measuredLPer100Km,
   });
 
   /// Build a [PendingReconciliation] from a created-action correction
@@ -73,6 +82,8 @@ class PendingReconciliation {
     required double pumped,
     required double consumed,
     required double gap,
+    double? unrecordedKm,
+    double? measuredLPer100Km,
   }) {
     return PendingReconciliation(
       correction: correction,
@@ -82,6 +93,8 @@ class PendingReconciliation {
       windowMidpointDate: correction.date,
       windowMidpointOdometerKm: correction.odometerKm,
       vehicleId: correction.vehicleId,
+      unrecordedKm: unrecordedKm,
+      measuredLPer100Km: measuredLPer100Km,
     );
   }
 
@@ -96,7 +109,9 @@ class PendingReconciliation {
           gap == other.gap &&
           windowMidpointDate == other.windowMidpointDate &&
           windowMidpointOdometerKm == other.windowMidpointOdometerKm &&
-          vehicleId == other.vehicleId;
+          vehicleId == other.vehicleId &&
+          unrecordedKm == other.unrecordedKm &&
+          measuredLPer100Km == other.measuredLPer100Km;
 
   @override
   int get hashCode => Object.hash(
@@ -107,5 +122,7 @@ class PendingReconciliation {
         windowMidpointDate,
         windowMidpointOdometerKm,
         vehicleId,
+        unrecordedKm,
+        measuredLPer100Km,
       );
 }

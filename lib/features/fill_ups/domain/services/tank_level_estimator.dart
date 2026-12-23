@@ -7,6 +7,7 @@ import '../../../../core/domain/vehicle_profile.dart';
 import '../../data/obd2_fuel_level_snapshot_store.dart';
 import '../entities/fill_up.dart';
 import 'fill_anchored_consumption.dart';
+import 'physical_tank_windows.dart';
 
 /// What the displayed tank level is grounded on (#3647, tank level v2).
 enum TankLevelSource {
@@ -176,7 +177,10 @@ TankLevelEstimate estimateTankLevel({
     for (var i = fullIndex - 1; i >= 0; i--) {
       final partial = physical[i];
       final km = partial.odometerKm - physical[i + 1].odometerKm;
-      if (!km.isFinite || km <= 0 ||
+      // Zero is a second purchase at the same stop.
+      if (!hasOdometerReading(partial) ||
+          !hasOdometerReading(physical[i + 1]) ||
+          km < 0 ||
           !partial.liters.isFinite || partial.liters <= 0) {
         return null;
       }

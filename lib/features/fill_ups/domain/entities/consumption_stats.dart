@@ -178,11 +178,14 @@ abstract class ConsumptionStats with _$ConsumptionStats {
       sorted.where((f) => !f.isCorrection).toList(growable: false),
     );
 
-    final firstOdo = sorted.first.odometerKm;
-    final lastOdo = sorted.last.odometerKm;
-    final totalDistance = (lastOdo - firstOdo)
-        .clamp(0, double.infinity)
-        .toDouble();
+    // A missing reading is stored as zero and must not count as distance.
+    final readings = [
+      for (final f in sorted)
+        if (hasOdometerReading(f)) f.odometerKm,
+    ];
+    final totalDistance = readings.isEmpty
+        ? 0.0
+        : (readings.last - readings.first).clamp(0, double.infinity).toDouble();
 
     // #4469 — report, reference and stats share qualified physical windows.
     // Accounting corrections stay visible but are never pump-measured fuel.

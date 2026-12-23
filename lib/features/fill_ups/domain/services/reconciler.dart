@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../trips/api.dart';
 import '../entities/fill_up.dart';
+import 'physical_tank_windows.dart';
 
 /// Outcome bucket for [Reconciler.reconcile] (#1361). Lets the caller
 /// distinguish "no correction needed because the gap was tiny" from
@@ -32,6 +33,10 @@ enum ReconciliationAction {
   /// reconciliation to perform — every pumped litre maps trivially to
   /// itself. This is the typical first-fill-after-install case.
   skippedNoTrips,
+
+  /// No earlier full tank is known, so the level at the start of the
+  /// window is unknown and the pumped litres are not what was burned.
+  skippedNoOpeningFullTank,
 }
 
 /// Result of reconciling a closed plein-to-plein window (#1361).
@@ -122,18 +127,9 @@ class Reconciler {
         .toList()
       ..sort((a, b) => a.date.compareTo(b.date));
 
-    // Find the most recent prior plein. Anything strictly older than
-    // [closingPlein] qualifies — we don't care if there are partial
-    // top-ups between the two pleins (those will be folded into the
-    // window via [windowFills]).
-    FillUp? previousPlein;
-    for (final f in sameVehicleFills) {
-      if (!f.date.isBefore(closingPlein.date)) continue;
-      if (!f.isFullTank) continue;
-      if (previousPlein == null || f.date.isAfter(previousPlein.date)) {
-        previousPlein = f;
-      }
-    }
+    // Partial top-ups between the two full tanks fold into the window via
+    // [windowFills].
+    final previousPlein = openingFullTankFor(closingPlein, sameVehicleFills);
 
     DateTime windowStart;
     bool inclusiveLower;
@@ -163,8 +159,17 @@ class Reconciler {
     // windowFills = same-vehicle fills in the window + the closing
     // plein. Exclude correction entries so re-running reconciliation
     // doesn't double-count last cycle's gap.
+    //
+    // Fills follow the order and stops of the measured window. Dates alone
+    // cannot separate two fills logged for one picked day.
+    bool isWindowFill(FillUp f) =>
+        isSameFuelStop(f, closingPlein) ||
+        (comparePhysicalFills(f, closingPlein) < 0 &&
+            (previousPlein == null ||
+                (comparePhysicalFills(f, previousPlein) > 0 &&
+                    !isSameFuelStop(f, previousPlein))));
     final windowFills = <FillUp>[
-      ...sameVehicleFills.where((f) => inWindow(f.date)),
+      ...sameVehicleFills.where(isWindowFill),
       closingPlein,
     ]..sort((a, b) => a.date.compareTo(b.date));
 
@@ -210,6 +215,20 @@ class Reconciler {
       (sum, t) => sum + tripConsumedLiters(t),
     );
     final gap = pumped - consumed;
+
+    if (previousPlein == null) {
+      debugPrint(
+        '[reconcile] vehicle=$vehicleId pumped=$pumped consumed=$consumed '
+        'gap=$gap action=skippedNoOpeningFullTank',
+      );
+      return ReconciliationResult(
+        pumped: pumped,
+        consumed: consumed,
+        gap: gap,
+        correction: null,
+        action: ReconciliationAction.skippedNoOpeningFullTank,
+      );
+    }
 
     if (gap < 0) {
       debugPrint(

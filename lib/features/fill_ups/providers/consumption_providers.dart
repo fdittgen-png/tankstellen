@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -31,8 +32,10 @@ import '../domain/entities/fill_up.dart';
 import '../domain/entities/pending_reconciliation.dart';
 import '../domain/services/eco_score_calculator.dart';
 import '../domain/services/fill_up_trip_linker.dart';
+import '../domain/services/physical_tank_windows.dart';
 import '../domain/services/reconciler.dart';
 import '../domain/services/tank_blend_event_log.dart';
+import '../domain/services/tank_report.dart' show kTankCalibrationMinCoverage;
 import 'fill_inventory_provider.dart';
 import 'fuel_type_efficiency_provider.dart';
 import 'pending_reconciliation_provider.dart';

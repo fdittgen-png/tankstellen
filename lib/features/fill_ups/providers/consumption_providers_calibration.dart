@@ -7,7 +7,7 @@ part of 'consumption_providers.dart';
 /// (service reminders, η_v learner, GPS calibration matrix), split out
 /// of `consumption_providers.dart` as a `part` mixin to satisfy the
 /// #1680 file-length ratchet. Move-only: behaviour preserved verbatim.
-mixin _FillUpListCalibration on _$FillUpList {
+mixin _FillUpListCalibration on _FillUpListWindows {
   Future<void> _evaluateReminders(FillUp fillUp) async {
     final vehicleId = fillUp.vehicleId;
     if (vehicleId == null || fillUp.odometerKm <= 0) return;
@@ -84,11 +84,16 @@ mixin _FillUpListCalibration on _$FillUpList {
     if (vehicle.tankFuelKey == key) return;
     await repo.save(vehicle.copyWith(tankFuelKey: key));
   }
+
+  /// Refine the GPS matrix against the exact consumption of the tank that
+  /// [fillUp] closes. The pump figure covers every kilometre driven, so it
+  /// speaks for the recordings only when they cover most of the tank.
   Future<void> _reconcileGpsCalibrationMatrix(FillUp fillUp) async {
     final vehicleId = fillUp.vehicleId;
     if (vehicleId == null) return;
-    if (fillUp.liters <= 0) return;
     try {
+      final window = _tankWindowClosedBy(fillUp);
+      if (window == null) return;
       final vehicleRepo = ref.read(vehicleProfileRepositoryProvider);
       final vehicle = vehicleRepo.getById(vehicleId);
       if (vehicle == null) return;
@@ -119,7 +124,10 @@ mixin _FillUpListCalibration on _$FillUpList {
           totalKm += f.distanceKm;
         }
       }
-      if (trajetFeatures.isEmpty || totalKm <= 0) return;
+      if (trajetFeatures.isEmpty ||
+          totalKm < window.distanceKm * kTankCalibrationMinCoverage) {
+        return;
+      }
 
       final matrix =
           vehicle.gpsCalibration ?? GpsCalibrationMatrix.coldStart();
@@ -132,8 +140,8 @@ mixin _FillUpListCalibration on _$FillUpList {
       final updated = GpsMatrixReconciler.reconcile(
         matrix: matrix,
         trajets: trajetFeatures,
-        actualLitersBurned: fillUp.liters,
-        totalDistanceKm: totalKm,
+        actualLitersBurned: window.liters,
+        totalDistanceKm: window.distanceKm,
         recentResiduals: const <double>[],
       );
       if (updated == null) return;
