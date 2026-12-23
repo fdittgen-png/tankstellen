@@ -150,11 +150,11 @@ class TripHistoryRepository {
     return true;
   }
 
-  /// Encode (#3613: off-thread above the threshold) and write the v2
-  /// rows; stale sidecars of a re-saved trip are removed first.
+  /// Encode (#3613: off-thread when long), then replace the stored v2 rows.
   Future<void> _writeRows(TripHistoryEntry entry) async {
-    final json = entry.toJson();
-    final rows = entry.samples.length > kTripSaveComputeSampleThreshold
+    final long = entry.samples.length > kTripSaveComputeSampleThreshold;
+    final json = (await withRegimeShares(entry, offThread: long)).toJson();
+    final rows = long
         ? await compute(encodeTripRowsV2, json)
         : encodeTripRowsV2(json);
     await _epoch.mutate(() async {

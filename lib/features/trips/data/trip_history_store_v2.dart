@@ -3,6 +3,9 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show compute;
+
+import '../domain/fuzzy_consumption/fuzzy_regime_shares.dart';
 import 'trip_column_chunk.dart';
 import 'trip_history_entry.dart';
 import 'trip_history_entry_columns.dart';
@@ -159,4 +162,18 @@ String amendTripRow(
     return jsonEncode(json);
   }
   return jsonEncode(patchV1(TripHistoryEntry.fromJson(json)).toJson());
+}
+
+/// ADR 0029 — [entry] with the fuzzy regime split of its samples, done once
+/// when the trip is stored. A trip with nothing to split is returned as is.
+Future<TripHistoryEntry> withRegimeShares(
+  TripHistoryEntry entry, {
+  required bool offThread,
+}) async {
+  if (entry.samples.isEmpty || entry.summary.regimeShares != null) return entry;
+  final shares = offThread
+      ? await compute(fuzzyRegimeSharesOf, entry.samples)
+      : fuzzyRegimeSharesOf(entry.samples);
+  if (shares == null) return entry;
+  return entry.copyWith(summary: entry.summary.copyWith(regimeShares: shares));
 }

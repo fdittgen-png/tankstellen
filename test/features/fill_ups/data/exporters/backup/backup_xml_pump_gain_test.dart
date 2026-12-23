@@ -63,6 +63,28 @@ void main() {
     expect(restored.tankFuelKey, isNull);
   });
 
+  test('a calibration reset survives backup and restore (#4660)', () {
+    String build(VehicleProfile v) => BackupXmlWriter().build(
+          vehicles: [v],
+          fillUps: const [],
+          trips: const [],
+          chargingLogs: const [],
+          appVersion: '1.0.0',
+          exportedAt: _at,
+        );
+    const car = VehicleProfile(id: 'v', name: 'x');
+    final reset = build(car.copyWith(fuzzyTripRulesSince: _at));
+    expect(
+        const BackupXmlReader().read(reset).vehicles.single.fuzzyTripRulesSince,
+        _at,
+        reason: 'or tanks from before the reset teach again');
+    final never = build(car);
+    expect(never, isNot(contains('FuzzyTripRulesSince')));
+    expect(
+        const BackupXmlReader().read(never).vehicles.single.fuzzyTripRulesSince,
+        isNull);
+  });
+
   test('a malformed entry is skipped, never fatal', () {
     final xml = BackupXmlWriter().build(
       vehicles: const [VehicleProfile(id: 'v', name: 'x')],

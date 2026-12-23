@@ -3,7 +3,6 @@
 
 import '../../../core/domain/consumption_estimate.dart';
 import '../domain/fuzzy_consumption/fuzzy_regime_shares.dart';
-import '../domain/trip_fuel_source.dart';
 import '../domain/trip_recorder.dart';
 import '../domain/imu_event_record.dart';
 
@@ -181,15 +180,3 @@ List<double>? _regimeSharesFromJson(Object? raw) {
   }
   return [for (final s in shares) (s as num).toDouble()];
 }
-
-/// [summary] with what only its [samples] can tell, for a row whose readers
-/// will not materialise them: the dominant fuel-source branch (#3919) and
-/// the fuzzy regime split (ADR 0029). Values already stamped are kept.
-TripSummary stampedTripSummary(TripSummary summary, List<TripSample> samples) =>
-    samples.isEmpty
-        ? summary
-        : summary.copyWith(
-            dominantFuelSource:
-                summary.dominantFuelSource ?? dominantFuelSourceOf(samples),
-            regimeShares: summary.regimeShares ?? fuzzyRegimeSharesOf(samples),
-          );

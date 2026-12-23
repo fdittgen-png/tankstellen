@@ -35,7 +35,10 @@ class FuzzyTankEvidence {
 /// penalty, so with little evidence the result IS a single gain.
 ///
 /// Proof is one-step-ahead: each tank is predicted from the earlier tanks
-/// only, by the rules and by the single pump gain. Pure and deterministic.
+/// only, by the rules, by the single pump gain and by the same fit without
+/// regimes ([commonFactor]). The rules must beat both: they average more tanks
+/// than the gain does, and on noisy tanks that alone can look like a benefit.
+/// Pure and deterministic.
 abstract final class FuzzyRuleFitter {
   /// Tanks learned from before the first prediction is scored.
   static const int warmUpTanks = 3;
@@ -47,14 +50,13 @@ abstract final class FuzzyRuleFitter {
   /// (a repair, a changed sensor) are switched off again.
   static const int maxTestedTanks = 12;
 
-  /// Over this many latest tanks the rules must not lose to the single
-  /// gain, or a good past would keep them on after the car changed.
+  /// Over this many latest tanks the rules must not lose either, or a good past would keep them on after the car changed.
   static const int recentTanks = 4;
 
-  /// The rules' error must be at most this share of the single gain's.
+  /// The rules' error must be at most this share of the other method's.
   static const double maxErrorRatio = 0.85;
 
-  /// …and lower by at least this much, so noise on a car whose single gain
+  /// …and lower by at least this much, so noise on a car that one factor
   /// already fits well does not switch them on.
   static const double minErrorDrop = 0.005;
 
@@ -70,25 +72,26 @@ abstract final class FuzzyRuleFitter {
   /// …plus what the unrecorded km may have been like.
   static const double _gapNoise = 0.15;
 
+  /// A weak pull of the common factor towards "the physics is right".
+  static const double _physicsPrior = 4;
+
   /// Fit and judge [tanks], oldest first. Null when there are none.
   static FuzzyTripRules? learn(List<FuzzyTankEvidence> tanks) {
     if (tanks.isEmpty) return null;
     final used =
         tanks.length <= maxTanks ? tanks : tanks.sublist(tanks.length - maxTanks);
     final rulesErrors = <double>[], gainErrors = <double>[];
+    final commonErrors = <double>[];
     for (var i = warmUpTanks; i < used.length; i++) {
       final past = used.sublist(0, i);
       final truth = used[i].pumpRatio;
       rulesErrors.add((ratioOf(fit(past), used[i].shares) / truth - 1).abs());
       gainErrors.add((singleGain(past) / truth - 1).abs());
+      commonErrors.add((commonFactor(past) / truth - 1).abs());
     }
-    final from = math.max(0, rulesErrors.length - maxTestedTanks);
-    final rules = _mean(rulesErrors.sublist(from));
-    final gain = _mean(gainErrors.sublist(from));
-    final tested = rulesErrors.length - from;
-    final last = math.max(0, rulesErrors.length - recentTanks);
-    final recentOk = (_mean(rulesErrors.sublist(last)) ?? 1) <=
-        (_mean(gainErrors.sublist(last)) ?? 0);
+    final tested = math.min(rulesErrors.length, maxTestedTanks);
+    final rules = _recentMean(rulesErrors, maxTestedTanks);
+    final gain = _recentMean(gainErrors, maxTestedTanks);
     return FuzzyTripRules(
       factors: fit(used),
       sharesVersion: kFuzzySharesVersion,
@@ -97,12 +100,21 @@ abstract final class FuzzyRuleFitter {
       rulesErrorPct: rules == null ? null : rules * 100,
       gainErrorPct: gain == null ? null : gain * 100,
       active: tested >= minTestedTanks &&
-          recentOk &&
-          rules != null &&
-          gain != null &&
-          rules <= gain * maxErrorRatio &&
-          gain - rules >= minErrorDrop,
+          _beats(rulesErrors, gainErrors) &&
+          _beats(rulesErrors, commonErrors),
     );
+  }
+
+  /// Whether predictions with the errors [rules] are clearly better than
+  /// those with the errors [other], and still no worse over the latest tanks.
+  static bool _beats(List<double> rules, List<double> other) {
+    final mine = _recentMean(rules, maxTestedTanks);
+    final theirs = _recentMean(other, maxTestedTanks);
+    return mine != null &&
+        theirs != null &&
+        mine <= theirs * maxErrorRatio &&
+        theirs - mine >= minErrorDrop &&
+        _recentMean(rules, recentTanks)! <= _recentMean(other, recentTanks)!;
   }
 
   /// The combined factor of [factors] over a trip or tank mix.
@@ -131,20 +143,34 @@ abstract final class FuzzyRuleFitter {
         _ => 0.4,
       };
 
+  /// [fit] without the regimes: one factor, same weights and prior.
+  static double commonFactor(List<FuzzyTankEvidence> tanks) {
+    var a = _physicsPrior, b = _physicsPrior;
+    for (final t in tanks) {
+      final w = _weight(t);
+      a += w;
+      b += w * t.pumpRatio;
+    }
+    return b / a;
+  }
+
+  static double _weight(FuzzyTankEvidence t) {
+    final gap = _gapNoise * (1 - t.coverage);
+    return 1 / (_pumpNoise * _pumpNoise + gap * gap);
+  }
+
   /// Ridge least squares for a common factor plus one deviation per regime.
   static List<double> fit(List<FuzzyTankEvidence> tanks) {
     final n = FuzzyRegime.values.length + 1;
     final a = List.generate(n, (_) => List<double>.filled(n, 0));
     final b = List<double>.filled(n, 0);
-    // A weak pull of the common factor towards "the physics is right".
-    a[0][0] = 4;
-    b[0] = 4;
+    a[0][0] = _physicsPrior;
+    b[0] = _physicsPrior;
     for (var i = 1; i < n; i++) {
       a[i][i] = 1 / (_regimeSpread * _regimeSpread);
     }
     for (final t in tanks) {
-      final gap = _gapNoise * (1 - t.coverage);
-      final w = 1 / (_pumpNoise * _pumpNoise + gap * gap);
+      final w = _weight(t);
       final x = [1.0, ...t.shares];
       for (var i = 0; i < n; i++) {
         for (var j = 0; j < n; j++) {
@@ -181,7 +207,10 @@ abstract final class FuzzyRuleFitter {
     return x;
   }
 
-  static double? _mean(List<double> values) => values.isEmpty
-      ? null
-      : values.reduce((a, b) => a + b) / values.length;
+  /// Mean of the last [count] values, or of all when there are fewer.
+  static double? _recentMean(List<double> values, int count) {
+    if (values.isEmpty) return null;
+    final recent = values.sublist(math.max(0, values.length - count));
+    return recent.reduce((a, b) => a + b) / recent.length;
+  }
 }

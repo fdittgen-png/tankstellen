@@ -234,6 +234,42 @@ void main() {
           reason: 'the samples are untouched');
     });
 
+    test('a long trip is split off the UI thread, and only when stored',
+        () async {
+      final entry = TripHistoryEntry(
+        id: 'long',
+        vehicleId: 'car',
+        summary: _trip(60, 4, null),
+        samples: [
+          for (var i = 0; i <= kTripSaveComputeSampleThreshold; i++)
+            TripSample(
+              timestamp: _t0.add(Duration(seconds: i)),
+              speedKmh: 120,
+              fuelRateLPerHour: 5,
+              fuelSource: 'maf',
+              coolantTempC: 90,
+            ),
+        ],
+      );
+      expect((entry.toJson()['summary'] as Map).containsKey('fzs'), isFalse);
+      expect(await history.save(entry), isTrue);
+      final shares = history.loadSummaries().single.summary.regimeShares!;
+      expect(shares[3], greaterThan(0.8));
+    });
+
+    test('a trip with nothing to split is stored unchanged', () async {
+      await history.save(TripHistoryEntry(
+        id: 'gps',
+        vehicleId: 'car',
+        summary: _trip(1, .1, null, source: null, kind: TripKind.gpsOnly),
+        samples: [
+          for (var i = 0; i < 5; i++)
+            TripSample(timestamp: _t0.add(Duration(seconds: i)), speedKmh: 50),
+        ],
+      ));
+      expect(history.loadSummaries().single.summary.regimeShares, isNull);
+    });
+
     test('a failing profile store never fails the save', () async {
       final h = _history();
       await seed(h.trips);

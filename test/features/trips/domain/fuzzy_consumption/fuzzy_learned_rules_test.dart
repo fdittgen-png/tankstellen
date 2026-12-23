@@ -205,6 +205,46 @@ void main() {
       expect(r.active, isFalse);
     });
 
+    test('noisy tanks do not switch the rules on for a car one factor fits',
+        () {
+      // Averaging alone beats the single gain on noisy tanks. Against that
+      // check only, about 3 in 10 of these cars switched on at some point.
+      double gauss(Random r) =>
+          sqrt(-2 * log(1 - r.nextDouble())) * cos(2 * pi * r.nextDouble());
+      const cars = 200;
+      for (final spread in [0.15, 0.8]) {
+        var ever = 0, atEnd = 0;
+        for (var seed = 0; seed < cars; seed++) {
+          final r = Random(seed);
+          final tanks = <FuzzyTankEvidence>[];
+          var on = false, wasOn = false;
+          for (var i = 0; i < 24; i++) {
+            final litres = [
+              for (final s in const [.1, .3, .2, .25, .1, .05])
+                s * exp(spread * gauss(r)),
+            ];
+            final total = litres.reduce((a, b) => a + b);
+            tanks.add(_tank([for (final l in litres) l / total],
+                List.filled(6, 1.1),
+                noise: 0.03 * gauss(r)));
+            on = FuzzyRuleFitter.learn(tanks)!.active;
+            wasOn |= on;
+          }
+          if (wasOn) ever++;
+          if (on) atEnd++;
+        }
+        expect(ever / cars, lessThan(0.18), reason: 'spread $spread');
+        expect(atEnd / cars, lessThan(0.03), reason: 'spread $spread');
+      }
+    });
+
+    test('the common factor is the fit when the regimes cannot matter', () {
+      const flat = [1.1, 1.1, 1.1, 1.1, 1.1, 1.1];
+      final tanks = [for (final m in mixes) _tank(_mix(m), flat)];
+      expect(FuzzyRuleFitter.commonFactor(tanks),
+          closeTo(FuzzyRuleFitter.ratioOf(FuzzyRuleFitter.fit(tanks), _mix(.5)), 0.002));
+    });
+
     test('rules that stop predicting are switched off again', () {
       final good = [for (final m in mixes) _tank(_mix(m), truth)];
       const reversed = [1.0, 0.85, 1.0, 1.25, 1.0, 1.0];

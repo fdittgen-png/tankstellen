@@ -36,17 +36,22 @@ determine at one common factor.
    run over the stored samples, with acceleration, stops and (when the altitude
    is trustworthy) grade derived from the recording. `rural-cruise-d` and
    `highway-cruise-d` join the rule base (rules version 2, still neutral):
-   without a grade every steady kilometre used to fall to the default rule. Trips saved earlier are split once, when a full tank first
-   needs them.
+   without a grade every steady kilometre used to fall to the default rule.
+   The split runs once, when the trip is stored, off the UI thread for a long
+   trip. Trips saved earlier are split when a full tank first needs them.
 3. **Fit after every full tank**, from the vehicle's whole history
    (`learnFuzzyTripRules`), per grade on a multi-fuel vehicle. The rules are
    derived data: an edited fill corrects itself, and a backup need not carry
-   them. A tank teaches only when `PumpGainLearner`'s bars are met by engine
+   them. It does carry the date of the last reset, which cannot be derived. A tank teaches only when `PumpGainLearner`'s bars are met by engine
    estimates alone: 60 % coverage, 40 km, one fuel.
 4. **Prove before use** (`FuzzyRuleFitter.learn`). Each tank is predicted from
-   earlier tanks only, by the rules and by the single gain. The rules are used
-   when at least 5 of the last 12 predictions exist, and their mean error is
-   at least 15 % and 0.5 points lower, and they did not lose over the last 4.
+   earlier tanks only, by the rules, by the single gain, and by the same fit
+   with one common factor and no regimes. The rules are used when at least 5
+   of the last 12 predictions exist, their mean error is at least 15 % and
+   0.5 points below **both** others, and they did not lose to either over the
+   last 4. The common factor is needed because the fit averages all tanks while
+   the gain gives the newest one 40 %: on noisy tanks averaging alone beats the
+   gain, with no difference between the regimes to learn.
    Re-judged at every full tank, so they switch off again.
 5. **Apply in `CalibratedTripFigures`**, where a trip is already re-expressed at
    today's gain. The rules' factor replaces the gain, bounded to ±30 % of it.
@@ -63,16 +68,30 @@ whose drag, rolling resistance, efficiency, idle and cold-start enrichment
 differ from the app's physics. Mean absolute error per trip on unseen trips,
 all cars, today → with this gate, after 24 tanks:
 
-| driving, km recorded | today | with this gate | cars using rules | of those, worse than today |
-|---|---|---|---|---|
-| varied mix, 100 % | 5.4 % | 2.0 % | 64 | 1 |
-| varied mix, 70 % | 5.3 % | 2.5 % | 52 | 1 |
-| same routine, 100 % | 5.5 % | 3.1 % | 31 | 0 |
-| same routine, 70 % | 5.5 % | 4.1 % | 25 | 2 |
-| the physics is already exact, routine, 70 % | 0.9 % | 1.1 % | 4 | 4 |
+| driving, km recorded | today | with this gate | cars using rules | of those, worse than today | used rules at any time |
+|---|---|---|---|---|---|
+| varied mix, 100 % | 5.4 % | 2.2 % | 53 | 0 | 68 |
+| varied mix, 70 % | 5.3 % | 2.8 % | 43 | 0 | 53 |
+| same routine, 100 % | 5.5 % | 3.5 % | 22 | 0 | 43 |
+| same routine, 70 % | 5.5 % | 4.3 % | 16 | 0 | 27 |
+| the physics is already exact, varied, 70 % | 0.8 % | 0.8 % | 0 | 0 | 3 |
+| the physics is already exact, routine, 70 % | 0.9 % | 1.0 % | 1 | 1 | 1 |
 
-The last row is the price: a car with nothing to correct is occasionally
-switched on by noise, at worst 4 points off per trip on average.
+A second simulation asks how often noise alone switches the rules on: 400 cars
+per row that need exactly one factor, all km recorded, independent pump noise
+per tank, 24 tanks. "Gain only" is the proof without the common factor.
+
+| driving, pump noise | at any time, gain only → this gate | at the end, gain only → this gate |
+|---|---|---|
+| routine, 2 % | 7.0 % → 0 % | 2.3 % → 0 % |
+| routine, 3 % | 29.3 % → 2.3 % | 9.8 % → 0 % |
+| varied, 2 % | 14.5 % → 5.3 % | 1.8 % → 0 % |
+| varied, 3 % | 28.8 % → 12.5 % | 6.3 % → 0.5 % |
+
+The price is fewer useful activations, mostly for drivers with a fixed
+routine. A car with nothing to correct can still be switched on by noise for a
+while, because the proof is repeated at every tank. In the first table the one
+such car was 4 points off per trip on average.
 
 This shows the method can work and how often the gate is wrong. It uses ideal
 sensors and is **not** evidence of accuracy on real cars; the per-vehicle
@@ -88,7 +107,7 @@ proof is what stands in for that.
 - Restored trips are split again from their samples; a trip without samples
   keeps the single gain.
 
-## Alternatives considered
+## Alternatives Considered
 
 - **Fit twenty consequents.** Rejected: not identifiable.
 - **Apply the learned rules live, per sample.** Rejected for now: recordings
