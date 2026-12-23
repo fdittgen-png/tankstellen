@@ -7050,6 +7050,28 @@ class AppLocalizationsIt extends AppLocalizations {
       'La modalità basata su regole assegna ogni campione di guida esattamente a una situazione. La modalità fuzzy lo distribuisce su tutte in base all\'adattabilità — più fluida intorno ai 60 km/h o con gradienti variabili, ma più lenta a riempire tutti i bucket.';
 
   @override
+  String get fuzzyTripRulesTitle => 'Fuzzy trip estimates';
+
+  @override
+  String get fuzzyTripRulesWaiting =>
+      'Learns how your car uses fuel in town, on country roads, on motorways, under load and when cold. It needs full tanks with at least 60 % of the driving recorded over OBD2.';
+
+  @override
+  String fuzzyTripRulesLearning(int tested, int needed) {
+    return 'Learning: $tested of $needed test tanks. Trip estimates have not changed yet.';
+  }
+
+  @override
+  String fuzzyTripRulesNotBetter(int tested, String rules, String gain) {
+    return 'Tested on $tested tanks: $rules % off the pump, compared with $gain % for the current method. Not clearly better, so trip estimates stay as they are.';
+  }
+
+  @override
+  String fuzzyTripRulesActive(int tested, String rules, String gain) {
+    return 'In use. Tested on $tested tanks: $rules % off the pump instead of $gain %.';
+  }
+
+  @override
   String gdprPolicyLink(int version) {
     return 'Informativa sulla privacy (versione $version)';
   }

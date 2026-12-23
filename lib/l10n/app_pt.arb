@@ -11622,5 +11622,68 @@
   "@analysisTransmissionScope": {
     "x-mt": "needs-native-review",
     "description": "MT — needs native review"
+  },
+  "fuzzyTripRulesTitle": "Fuzzy trip estimates",
+  "@fuzzyTripRulesTitle": {
+    "x-mt": "needs-native-review",
+    "description": "MT — needs native review"
+  },
+  "fuzzyTripRulesWaiting": "Learns how your car uses fuel in town, on country roads, on motorways, under load and when cold. It needs full tanks with at least 60 % of the driving recorded over OBD2.",
+  "@fuzzyTripRulesWaiting": {
+    "x-mt": "needs-native-review",
+    "description": "MT — needs native review"
+  },
+  "fuzzyTripRulesLearning": "Learning: {tested} of {needed} test tanks. Trip estimates have not changed yet.",
+  "@fuzzyTripRulesLearning": {
+    "x-mt": "needs-native-review",
+    "description": "MT — needs native review",
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "2"
+      },
+      "needed": {
+        "type": "int",
+        "example": "5"
+      }
+    }
+  },
+  "fuzzyTripRulesNotBetter": "Tested on {tested} tanks: {rules} % off the pump, compared with {gain} % for the current method. Not clearly better, so trip estimates stay as they are.",
+  "@fuzzyTripRulesNotBetter": {
+    "x-mt": "needs-native-review",
+    "description": "MT — needs native review",
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "8"
+      },
+      "rules": {
+        "type": "String",
+        "example": "2.1"
+      },
+      "gain": {
+        "type": "String",
+        "example": "4.0"
+      }
+    }
+  },
+  "fuzzyTripRulesActive": "In use. Tested on {tested} tanks: {rules} % off the pump instead of {gain} %.",
+  "@fuzzyTripRulesActive": {
+    "x-mt": "needs-native-review",
+    "description": "MT — needs native review",
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "8"
+      },
+      "rules": {
+        "type": "String",
+        "example": "2.1"
+      },
+      "gain": {
+        "type": "String",
+        "example": "4.0"
+      }
+    }
   }
 }

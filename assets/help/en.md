@@ -350,6 +350,10 @@ Fuel your car *reports itself* over OBD2 (PID 5E / 9D) is measured, not modelled
 
 *The tank report is the calibration made visible: this tank ran at 6.4 L/100 km at the pump, recordings covered 81 % of it, and the estimator was running 39 % high before this window corrected it.*
 
+**When one number is not enough.** A single gain corrects town and motorway alike, but an estimator can read low in one and high in the other. So the app also learns **fuzzy rules**: one correction each for town, country roads, motorway, load and cold engine, taken from several full tanks with different driving.
+
+They are used only once they have earned it. Before each full tank is learned from, the app predicts it, with the rules and with the single gain. After at least five such tests, and only if the rules are clearly closer to the pump, trip estimates switch to them. If they stop being better, they switch off again. *Edit vehicle → Calibration* shows where your car stands. The tank's own L/100 km is never changed by this: litres pumped over kilometres driven is already exact.
+
 ### Why coverage doesn't bias it
 
 Comparing the two figures **per kilometre** means the kilometres nobody recorded simply carry no weight. A tank you only recorded a fifth of still yields an unbiased ratio — it just counts for less in the blend. That is why the app shows you a coverage percentage instead of hiding it: it tells you how much to trust *this* window, not whether the calibration is valid.
@@ -381,8 +385,8 @@ Separately from the pump gain, a vehicle carries a **driving-situation baseline*
 
 Every OBD2 sample is classified into a driving situation and added to that bucket. Two classification modes exist:
 
-- **Rule-based** — each sample is assigned to exactly one situation. Crisp, but a car cruising at 60 km/h flips between "urban" and "highway" from one sample to the next.
-- **Fuzzy** *(default)* — each sample is spread across all situations by how well it fits each. Smoother exactly at the boundaries where rule-based is jumpy.
+- **Rule-based** *(default)* — each sample is assigned to exactly one situation. Crisp, but a car cruising at 60 km/h flips between "urban" and "highway" from one sample to the next.
+- **Fuzzy** — each sample is spread across all situations by how well it fits each. Smoother exactly at the boundaries where rule-based is jumpy.
 
 ### What this means in practice
 
@@ -1306,7 +1310,7 @@ Each OBD2 sample is filed into a driving situation: **idle, stop & go, urban, hi
 
 ### Rule-based vs fuzzy
 
-*Fuzzy is the default and the better choice for almost everyone.*
+*Rule-based is the default. Fuzzy is the better choice for almost everyone.*
 
 - **Rule-based** assigns each sample to exactly one situation. Predictable, but it flips between "urban" and "highway" from sample to sample when you cruise near the boundary — around 60 km/h, for example.
 - **Fuzzy** spreads each sample across all situations by how well each one fits. Smoother precisely where rule-based is jumpy, at the cost of being harder to reason about sample by sample.

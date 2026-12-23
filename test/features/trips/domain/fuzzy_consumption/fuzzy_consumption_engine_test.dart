@@ -196,9 +196,9 @@ void main() {
       expect(gps.kind, FuzzyOutputKind.estimated);
     });
 
-    test('the shipped version is model 1, rules 1, uncalibrated', () {
+    test('the shipped version is model 1, rules 2, uncalibrated', () {
       expect(engine.version,
-          const ConsumptionModelVersion(model: 1, rules: 1));
+          const ConsumptionModelVersion(model: 1, rules: 2));
       expect(engine.infer(const FuzzyConsumptionInput()).version,
           engine.version);
     });

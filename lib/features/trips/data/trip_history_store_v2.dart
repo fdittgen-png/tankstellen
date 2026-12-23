@@ -145,3 +145,18 @@ TripColumns decodeTripColumnsV2(List<String> chunks, Set<String> keys) {
   }
   return out;
 }
+
+/// Rewrite one stored trip row without touching its samples: a v2 META row
+/// is patched in place (#3882), a v1 row through its decoded entry.
+String amendTripRow(
+  String raw,
+  void Function(Map<String, dynamic> json) patchV2,
+  TripHistoryEntry Function(TripHistoryEntry entry) patchV1,
+) {
+  final json = (jsonDecode(raw) as Map).cast<String, dynamic>();
+  if (json['v'] == kTripRowVersion) {
+    patchV2(json);
+    return jsonEncode(json);
+  }
+  return jsonEncode(patchV1(TripHistoryEntry.fromJson(json)).toJson());
+}

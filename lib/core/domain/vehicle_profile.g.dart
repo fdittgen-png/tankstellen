@@ -73,6 +73,15 @@ _VehicleProfile _$VehicleProfileFromJson(Map<String, dynamic> json) =>
           ) ??
           const <String, PumpGainEntry>{},
       tankFuelKey: json['tankFuelKey'] as String?,
+      fuzzyTripRules:
+          (json['fuzzyTripRules'] as Map<String, dynamic>?)?.map(
+            (k, e) =>
+                MapEntry(k, FuzzyTripRules.fromJson(e as Map<String, dynamic>)),
+          ) ??
+          const <String, FuzzyTripRules>{},
+      fuzzyTripRulesSince: json['fuzzyTripRulesSince'] == null
+          ? null
+          : DateTime.parse(json['fuzzyTripRulesSince'] as String),
       manualEngineDisplacementCcOverride:
           (json['manualEngineDisplacementCcOverride'] as num?)?.toDouble(),
       manualVolumetricEfficiencyOverride:
@@ -170,6 +179,10 @@ Map<String, dynamic> _$VehicleProfileToJson(
     (k, e) => MapEntry(k, e.toJson()),
   ),
   'tankFuelKey': instance.tankFuelKey,
+  'fuzzyTripRules': instance.fuzzyTripRules.map(
+    (k, e) => MapEntry(k, e.toJson()),
+  ),
+  'fuzzyTripRulesSince': instance.fuzzyTripRulesSince?.toIso8601String(),
   'manualEngineDisplacementCcOverride':
       instance.manualEngineDisplacementCcOverride,
   'manualVolumetricEfficiencyOverride':

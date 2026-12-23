@@ -221,6 +221,11 @@ class TripSummary {
   /// `model: 1` (ADR 0022 §4).
   final ConsumptionModelVersion? consumptionVersion;
 
+  /// ADR 0029 — how the estimated litres split over the fuzzy driving
+  /// regimes (`fuzzyRegimeSharesOf`). Null when never computed; empty when
+  /// the trip carries no estimated fuel to split.
+  final List<double>? regimeShares;
+
   const TripSummary({
     required this.distanceKm,
     required this.maxRpm,
@@ -253,6 +258,7 @@ class TripSummary {
     this.imuEventRecordsDropped = 0,
     this.engineRunningSeconds,
     this.consumptionVersion,
+    this.regimeShares,
   });
 
   /// IMU hard-accel episodes per km (#2760). Derived, not stored — the raw
@@ -308,6 +314,7 @@ class TripSummary {
     double? engineRunningSeconds,
     bool? imuActive,
     ConsumptionModelVersion? consumptionVersion,
+    List<double>? regimeShares,
   }) =>
       TripSummary(
         distanceKm: distanceKm ?? this.distanceKm,
@@ -347,5 +354,6 @@ class TripSummary {
             engineRunningSeconds ?? this.engineRunningSeconds,
         imuActive: imuActive ?? this.imuActive,
         consumptionVersion: consumptionVersion ?? this.consumptionVersion,
+        regimeShares: regimeShares ?? this.regimeShares,
       );
 }

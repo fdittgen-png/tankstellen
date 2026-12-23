@@ -78,6 +78,8 @@ export 'domain/calibrated_trip_figures.dart'; // #3918
 // #4233 — the per-sample fuzzy stage every estimated fuel rate passes
 // through, and its one production engine (ADR 0024).
 export 'domain/fuzzy_consumption/fuzzy_fuel_rate_stage.dart';
+export 'domain/fuzzy_consumption/fuzzy_regime_shares.dart'; // ADR 0029
+export 'domain/fuzzy_consumption/fuzzy_rule_fitter.dart';
 export 'domain/trip_consumption_estimate.dart';
 export 'domain/trip_consumption_provenance.dart';
 export 'presentation/screens/trajets_map_screen.dart';

@@ -48,7 +48,7 @@ void main() {
       expect(r.consequent.multiplier, 1, reason: r.id);
       expect(r.consequent.residualLPerHour, 0, reason: r.id);
     }
-    expect(FuzzyRuleBase.neutral.rulesVersion, 1);
+    expect(FuzzyRuleBase.neutral.rulesVersion, 2);
   });
 
   test('every variable is read by at least one rule', () {

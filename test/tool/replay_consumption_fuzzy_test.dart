@@ -124,7 +124,7 @@ void main() {
 
     expect(report, contains('Error by source class'));
     expect(report, contains('Fuzzy engine (#4232)'));
-    expect(report, contains('Model 1, rules 1'));
+    expect(report, contains('Model 1, rules 2'));
     // Shipped +5.3 %, fuzzy exact.
     expect(report, contains('+5.3 %'));
     expect(report, matches(RegExp(r'\| [+-]?0\.0 % \|')),

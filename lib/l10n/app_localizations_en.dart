@@ -6999,6 +6999,28 @@ class AppLocalizationsEn extends AppLocalizations {
       'Rule-based assigns each driving sample to exactly one situation. Fuzzy spreads it across all of them by how well each fits — smoother around 60 km/h or changing gradients, but slower to fill all buckets.';
 
   @override
+  String get fuzzyTripRulesTitle => 'Fuzzy trip estimates';
+
+  @override
+  String get fuzzyTripRulesWaiting =>
+      'Learns how your car uses fuel in town, on country roads, on motorways, under load and when cold. It needs full tanks with at least 60 % of the driving recorded over OBD2.';
+
+  @override
+  String fuzzyTripRulesLearning(int tested, int needed) {
+    return 'Learning: $tested of $needed test tanks. Trip estimates have not changed yet.';
+  }
+
+  @override
+  String fuzzyTripRulesNotBetter(int tested, String rules, String gain) {
+    return 'Tested on $tested tanks: $rules % off the pump, compared with $gain % for the current method. Not clearly better, so trip estimates stay as they are.';
+  }
+
+  @override
+  String fuzzyTripRulesActive(int tested, String rules, String gain) {
+    return 'In use. Tested on $tested tanks: $rules % off the pump instead of $gain %.';
+  }
+
+  @override
   String gdprPolicyLink(int version) {
     return 'Privacy policy (version $version)';
   }
@@ -19456,6 +19478,28 @@ class AppLocalizationsEnXa extends AppLocalizationsEn {
   @override
   String get calibrationModeTooltip =>
       '⟦Řúłé-ƀášéđ áššîǧñš éáçĥ đřîṽîñǧ šáɱƥłé ŧó éẋáçŧłý óñé šîŧúáŧîóñ. Ƒúžžý šƥřéáđš îŧ áçřóšš áłł óƒ ŧĥéɱ ƀý ĥóŵ ŵéłł éáçĥ ƒîŧš — šɱóóŧĥéř ářóúñđ 60 ķɱ/ĥ óř çĥáñǧîñǧ ǧřáđîéñŧš, ƀúŧ šłóŵéř ŧó ƒîłł áłł ƀúçķéŧš. ········································································⟧';
+
+  @override
+  String get fuzzyTripRulesTitle => '⟦Ƒúžžý ŧřîƥ éšŧîɱáŧéš ········⟧';
+
+  @override
+  String get fuzzyTripRulesWaiting =>
+      '⟦Łéářñš ĥóŵ ýóúř çář úšéš ƒúéł îñ ŧóŵñ, óñ çóúñŧřý řóáđš, óñ ɱóŧóřŵáýš, úñđéř łóáđ áñđ ŵĥéñ çółđ. Îŧ ñééđš ƒúłł ŧáñķš ŵîŧĥ áŧ łéášŧ 60 % óƒ ŧĥé đřîṽîñǧ řéçóřđéđ óṽéř ÓƁĐ2. ··························································⟧';
+
+  @override
+  String fuzzyTripRulesLearning(int tested, int needed) {
+    return '⟦Łéářñîñǧ: $tested óƒ $needed ŧéšŧ ŧáñķš. Ŧřîƥ éšŧîɱáŧéš ĥáṽé ñóŧ çĥáñǧéđ ýéŧ. ······················⟧';
+  }
+
+  @override
+  String fuzzyTripRulesNotBetter(int tested, String rules, String gain) {
+    return '⟦Ŧéšŧéđ óñ $tested ŧáñķš: $rules % óƒƒ ŧĥé ƥúɱƥ, çóɱƥářéđ ŵîŧĥ $gain % ƒóř ŧĥé çúřřéñŧ ɱéŧĥóđ. Ñóŧ çłéářłý ƀéŧŧéř, šó ŧřîƥ éšŧîɱáŧéš šŧáý áš ŧĥéý ářé. ············································⟧';
+  }
+
+  @override
+  String fuzzyTripRulesActive(int tested, String rules, String gain) {
+    return '⟦Îñ úšé. Ŧéšŧéđ óñ $tested ŧáñķš: $rules % óƒƒ ŧĥé ƥúɱƥ îñšŧéáđ óƒ $gain %. ·················⟧';
+  }
 
   @override
   String gdprPolicyLink(int version) {

@@ -11,6 +11,7 @@ import '../../../../core/domain/fuel_type.dart';
 import '../../../../core/domain/vehicle_profile.dart';
 import '../../providers/vehicle_providers.dart';
 import '../../../../core/logging/error_logger.dart';
+import '../../../../core/time/app_clock.dart';
 
 /// Cross-cutting actions the edit-vehicle screen runs against
 /// Riverpod providers: default-profile sync, pump-calibration reset,
@@ -54,6 +55,9 @@ extension VehicleSaveActions on WidgetRef {
         pumpGain: 1.0,
         pumpGainSamples: 0,
         pumpGainUpdatedAt: null,
+        // ADR 0029 — older tanks must not teach the rules back.
+        fuzzyTripRules: const {},
+        fuzzyTripRulesSince: read(appClockProvider).now().toUtc(),
       );
       await read(vehicleProfileListProvider.notifier).save(cleared);
     } catch (e, st) {

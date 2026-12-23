@@ -14,6 +14,7 @@ import '../domain/trip_verdict.dart';
 import 'trip_column_chunk.dart';
 import 'trip_dedup.dart';
 import 'trip_history_entry.dart';
+import 'trip_summary_codec.dart';
 import 'trip_history_store_v2.dart';
 import 'trip_history_column_source.dart';
 import 'trip_history_payload_reader.dart';
@@ -348,32 +349,35 @@ class TripHistoryRepository {
   });
 
   /// #3501 — persist the driver's post-trip verdict onto an existing entry.
+  Future<bool> saveVerdict(String id, TripVerdict verdict) => _amend(
+    id, 'saveVerdict',
+    (j) => j['verdict'] = verdict.wireName,
+    (e) => e.copyWith(verdict: verdict.wireName),
+  );
+
+  /// ADR 0029 — add the fuzzy regime split to a trip saved before it existed.
+  Future<bool> saveRegimeShares(String id, List<double> shares) => _amend(
+    id, 'saveRegimeShares',
+    (j) => (j['summary'] as Map)[kRegimeSharesKey] = regimeSharesToJson(shares),
+    (e) => e.copyWith(summary: e.summary.copyWith(regimeShares: shares)),
+  );
+
   /// #3882 — a v2 row rewrites its META row only (the chunks are untouched).
-  Future<bool> saveVerdict(String id, TripVerdict verdict) async {
+  Future<bool> _amend(
+    String id, String where,
+    void Function(Map<String, dynamic> json) patchV2,
+    TripHistoryEntry Function(TripHistoryEntry entry) patchV1,
+  ) async {
     try {
       await _epoch.whenIdle;
       final generation = _epoch.generation;
       final raw = await _read(id);
       if (raw == null) return false;
-      final json = (jsonDecode(raw) as Map).cast<String, dynamic>();
       if (generation != _epoch.generation || !_epoch.isIdle) return false;
-      if (_isV2(json)) {
-        json['verdict'] = verdict.wireName;
-        await _putAll({id: jsonEncode(json)});
-        return true;
-      }
-      final entry = TripHistoryEntry.fromJson(json);
-      await _putAll({
-        id: jsonEncode(entry.copyWith(verdict: verdict.wireName).toJson()),
-      });
+      await _putAll({id: amendTripRow(raw, patchV2, patchV1)});
       return true;
     } catch (e, st) {
-      log.error(
-        e,
-        st,
-        layer: ErrorLayer.storage,
-        context: const {'where': 'TripHistoryRepository.saveVerdict'},
-      );
+      log.error(e, st, layer: ErrorLayer.storage, context: {'where': 'TripHistoryRepository.$where'});
       return false;
     }
   }
