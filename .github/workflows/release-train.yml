@@ -205,17 +205,34 @@ jobs:
           done
           echo "failed=$FAILED" >> "$GITHUB_OUTPUT"
 
-          # Error excerpts for every failed job of THIS run (the failed
-          # legs' logs are complete by the time notify runs).
+          # Error excerpts for every failed job of THIS run. `gh run view
+          # --log-failed` refuses while the run is in progress, which it
+          # always is here, so every report used to say "no log excerpt"
+          # (#4655). The per-job log endpoint serves finished jobs. Error
+          # lines only: the log tail is cleanup noise and hid the reason.
           if [ "$FAILED" -gt 0 ]; then
-            gh run view "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --log-failed 2>/dev/null \
-              | grep -viE "^\s*$" | tail -n 120 > failed-excerpt.txt || true
+            : > failed-excerpt.txt
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "failure") | "\(.id) \(.name)"' > failed-jobs.txt || true
+            while read -r JOB_ID JOB_NAME; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$JOB_ID/logs" > job.log 2>/dev/null || continue
+              echo "== $JOB_NAME" >> failed-excerpt.txt
+              { grep -vF '[36;1m' job.log \
+                | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*m//g' \
+                | grep -E '##\[error\]|ERROR|FAILURE:|Could not|Received status code|[Ee]xception:' \
+                | awk '!seen[$0]++' | cut -c1-400 | tail -n 30; } >> failed-excerpt.txt || true
+            done < failed-jobs.txt
             if [ ! -s failed-excerpt.txt ]; then
               echo "(no log excerpt available yet — open the run for details)" > failed-excerpt.txt
             fi
           fi
 
-      - name: Open failure issue (GitHub notification + email to owner)
+      # One open issue per channel, not one per night (#4655): a cause that
+      # needs the owner, such as an unsigned store agreement, otherwise
+      # files a duplicate every day. Each failure comments on the newest
+      # open one, which still notifies and emails the owner; a green train
+      # closes them.
+      - name: Open or update the failure issue (GitHub notification + email to owner)
         if: steps.legs.outputs.failed != '0'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -250,11 +267,36 @@ jobs:
             echo '```'
             echo "</details>"
           } > issue-body.md
-          gh issue create \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "release-train ($CHANNEL) — ${{ steps.legs.outputs.failed }} leg(s) failed ($(date -u +%Y-%m-%d))" \
-            --label "type/bug" --label "area/ci" \
-            --body-file issue-body.md
+          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --label area/ci --limit 200 --json number,title \
+            | jq -r --arg p "release-train ($CHANNEL) — " \
+              '[.[] | select(.title | startswith($p)) | .number] | max // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" \
+              --body-file issue-body.md
+          else
+            gh issue create \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "release-train ($CHANNEL) — failing since $(date -u +%Y-%m-%d)" \
+              --label "type/bug" --label "area/ci" \
+              --body-file issue-body.md
+          fi
+
+      - name: Close the failure issues when the train is green
+        if: steps.legs.outputs.failed == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel || 'beta' }}
+        run: |
+          set -euo pipefail
+          gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --label area/ci --limit 200 --json number,title \
+            | jq -r --arg p "release-train ($CHANNEL) — " \
+              '.[] | select(.title | startswith($p)) | .number' \
+          | while read -r N; do
+              gh issue close "$N" --repo "$GITHUB_REPOSITORY" \
+                --comment "Every leg succeeded: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            done
 
       - name: Direct email (optional — needs MAIL_* secrets)
         if: steps.legs.outputs.failed != '0'

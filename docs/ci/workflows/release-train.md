@@ -7,7 +7,7 @@
 
 [Workflow source](../../../.github/workflows/release-train.yml) · [CI usage](../CI_USAGE.md) · [All workflows](../../../.github/workflows/README.md)
 
-The only daily tester cut, 16:00 UTC. Resolves one event SHA and passes it to every build leg. Beta builds Play and TestFlight. Production requires validated_build, promotes the existing Play beta and publishes F-Droid; App Store remains manual. Notification counts failed resolution, blocked production gate and unexpectedly skipped legs as failures. Nothing is auto-rebased.
+The only daily tester cut, 16:00 UTC. Resolves one event SHA and passes it to every build leg. Beta builds Play and TestFlight. Production requires validated_build, promotes the existing Play beta and publishes F-Droid; App Store remains manual. Notification counts failed resolution, blocked production gate and unexpectedly skipped legs as failures. Nothing is auto-rebased. Failures share one open issue per channel: the first opens it, later ones comment with the error lines of each failed leg, and a green train closes it.
 
 | Property | Contract |
 |---|---|
