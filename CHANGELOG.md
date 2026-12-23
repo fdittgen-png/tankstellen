@@ -12,6 +12,12 @@ About-screen build number always maps back to a commit.
 
 ## [Unreleased]
 
+### Fixed
+
+- Full-tank consumption stays exact when two purchases share a stop, fills
+  are logged for the same day or an odometer reading is missing. Missing trip
+  recordings no longer distort GPS calibration or the sensor warning (#4656).
+
 ## [6.1.0] - 2026-10-07 (Build 5139)
 
 ### Added

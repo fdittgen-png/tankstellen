@@ -49,9 +49,53 @@ class PhysicalTankWindows {
 }
 
 /// A deterministic event order shared with accounting consumers.
+///
+/// Fills logged for one picked day share a timestamp. The odometer then
+/// orders them, and at one stop the partial precedes the full tank.
 int comparePhysicalFills(FillUp a, FillUp b) {
   final date = a.date.compareTo(b.date);
-  return date != 0 ? date : a.id.compareTo(b.id);
+  if (date != 0) return date;
+  final odometer = _odometerSortKey(a).compareTo(_odometerSortKey(b));
+  if (odometer != 0) return odometer;
+  if (a.isFullTank != b.isFullTank) return a.isFullTank ? 1 : -1;
+  return a.id.compareTo(b.id);
+}
+
+double _odometerSortKey(FillUp f) =>
+    hasOdometerReading(f) ? f.odometerKm : double.negativeInfinity;
+
+/// Zero and below mean "not captured", as in the entry form (#4469).
+bool hasOdometerReading(FillUp f) => f.odometerKm.isFinite && f.odometerKm > 0;
+
+/// Longest pause between two purchases that still count as one stop.
+const _sameStopWindow = Duration(hours: 12);
+
+/// Two purchases with no driving between them, such as E85 followed by E10
+/// at the next pump. A repeated reading much later is a typo, not a stop.
+bool isSameFuelStop(FillUp a, FillUp b) =>
+    hasOdometerReading(a) &&
+    a.odometerKm == b.odometerKm &&
+    a.date.difference(b.date).abs() <= _sameStopWindow;
+
+/// The full tank that opens the window ending at [closing], or null when
+/// none is known. It needs an odometer reading, and an earlier purchase at
+/// the closing stop itself is no boundary. Trip linking and reconciliation
+/// use this so their window matches [physicalTankWindows].
+FillUp? openingFullTankFor(FillUp closing, Iterable<FillUp> fills) {
+  FillUp? opening;
+  for (final f in fills) {
+    if (f.vehicleId != closing.vehicleId ||
+        f.id == closing.id ||
+        f.isCorrection ||
+        !f.isFullTank ||
+        !hasOdometerReading(f) ||
+        !f.date.isBefore(closing.date) ||
+        isSameFuelStop(f, closing)) {
+      continue;
+    }
+    if (opening == null || comparePhysicalFills(f, opening) > 0) opening = f;
+  }
+  return opening;
 }
 
 /// Reconstruct the existing full-to-full reference once for all consumers.
@@ -102,33 +146,51 @@ void _walk(
 ) {
   FillUp? opening;
   final inside = <FillUp>[];
-  // A same-time partial may sort AFTER the closing ID. Detect collisions
-  // before walking, otherwise that partial disappears from a "valid" tank.
+  // Fills at one instant are ordered by odometer. Without a reading their
+  // order is unknown, and a partial could land on either side of a close.
   // Match compareTo/isAfter by instant, including mixed UTC/local values.
-  final seenTimes = <int>{};
-  final ambiguousTimes = <int>{};
+  final byInstant = <int, List<FillUp>>{};
   for (final f in sorted.where((f) => !f.isCorrection)) {
-    final instant = f.date.microsecondsSinceEpoch;
-    if (!seenTimes.add(instant)) ambiguousTimes.add(instant);
+    (byInstant[f.date.microsecondsSinceEpoch] ??= []).add(f);
   }
-  for (final fill in sorted) {
+  bool isAmbiguous(FillUp f) {
+    final peers = byInstant[f.date.microsecondsSinceEpoch]!;
+    return peers.length > 1 && !peers.every(hasOdometerReading);
+  }
+
+  for (var i = 0; i < sorted.length; i++) {
+    final fill = sorted[i];
+    final isPhysicalFull = !fill.isCorrection && fill.isFullTank;
+    // The tank was not full yet if the same stop fills it again.
+    final isToppedUp =
+        isPhysicalFull &&
+        sorted
+            .skip(i + 1)
+            .any(
+              (f) =>
+                  !f.isCorrection && f.isFullTank && isSameFuelStop(fill, f),
+            );
+    final isBoundary =
+        isPhysicalFull && !isToppedUp && hasOdometerReading(fill);
+    if (isPhysicalFull && !hasOdometerReading(fill)) {
+      rejected.add(PhysicalWindowRejection.invalidOdometer);
+    }
     if (opening == null) {
-      if (!fill.isCorrection && fill.isFullTank) {
+      if (isBoundary) {
         opening = fill;
         inside.clear();
       } else {
         inside.add(fill);
-        rejected.add(PhysicalWindowRejection.missingFullAnchor);
+        if (!isToppedUp) {
+          rejected.add(PhysicalWindowRejection.missingFullAnchor);
+        }
       }
       continue;
     }
     inside.add(fill);
-    if (fill.isCorrection || !fill.isFullTank) continue;
+    if (!isBoundary) continue;
     final physical = [opening, ...inside.where((f) => !f.isCorrection)];
-    final reason =
-        physical.any(
-          (f) => ambiguousTimes.contains(f.date.microsecondsSinceEpoch),
-        )
+    final reason = physical.any(isAmbiguous)
         ? PhysicalWindowRejection.ambiguousFills
         : _rejection(physical, liquidOnly);
     if (reason == null) {
@@ -153,7 +215,9 @@ void _walk(
 }
 
 PhysicalWindowRejection? _rejection(List<FillUp> physical, bool liquidOnly) {
-  if (physical.any((f) => !f.liters.isFinite || f.liters <= 0)) {
+  // The opening tank's own purchase was not burned in this window.
+  final added = physical.skip(1);
+  if (added.any((f) => !f.liters.isFinite || f.liters <= 0)) {
     return PhysicalWindowRejection.invalidQuantity;
   }
   final family = fuelCompatibilityFamily(physical.first.fuelType);
@@ -168,26 +232,30 @@ PhysicalWindowRejection? _rejection(List<FillUp> physical, bool liquidOnly) {
   )) {
     return PhysicalWindowRejection.unsupportedTankCombination;
   }
-  for (var i = 0; i < physical.length; i++) {
-    final f = physical[i];
-    if (!f.odometerKm.isFinite ||
-        f.odometerKm <= 0 ||
-        (i > 0 && f.odometerKm <= physical[i - 1].odometerKm)) {
+  // Only the two boundary readings enter the distance. One in between may
+  // be missing or repeated, but a reading that runs backwards means one of
+  // them is wrong, and nothing says which.
+  final readings = [
+    for (final f in physical)
+      if (hasOdometerReading(f)) f.odometerKm,
+  ];
+  for (var i = 1; i < readings.length; i++) {
+    if (readings[i] < readings[i - 1]) {
       return PhysicalWindowRejection.invalidOdometer;
-    }
-    if (i > 0 && !f.date.isAfter(physical[i - 1].date)) {
-      return PhysicalWindowRejection.ambiguousFills;
     }
   }
   final km = physical.last.odometerKm - physical.first.odometerKm;
-  final liters = physical.skip(1).fold(0.0, (n, f) => n + f.liters);
+  if (km <= 0) return PhysicalWindowRejection.invalidOdometer;
+  final liters = added.fold(0.0, (n, f) => n + f.liters);
   final rate = liters / km * 100;
+  // A full tank without a reading merges two tanks into one window.
+  final tanks = 1 + added.where((f) => f.isFullTank && !hasOdometerReading(f)).length;
   if (!liters.isFinite ||
       !km.isFinite ||
       !rate.isFinite ||
       (liquid &&
           (km <= _minDistanceKm ||
-              km > _maxDistanceKm ||
+              km > _maxDistanceKm * tanks ||
               rate < _minConsumption ||
               rate > _maxConsumption))) {
     return PhysicalWindowRejection.implausibleConsumption;

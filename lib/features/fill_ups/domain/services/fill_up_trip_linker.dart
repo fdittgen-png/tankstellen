@@ -3,6 +3,7 @@
 
 import '../../../trips/api.dart';
 import '../entities/fill_up.dart';
+import 'physical_tank_windows.dart';
 
 /// The plein-to-plein window a fill-up's linked trips fall in (#1361).
 ///
@@ -84,18 +85,12 @@ class FillUpTripLinker {
 
   /// The plein-to-plein window that ends at [fillUp].
   ///
-  /// Lower bound: the most-recent prior **plein** (exclusive); failing that the
+  /// Lower bound: the full tank that opens the window, see
+  /// [openingFullTankFor] (exclusive); failing that the
   /// earliest same-vehicle fill (inclusive); failing that no lower bound.
   FillUpLinkWindow windowFor(FillUp fillUp, List<FillUp> allFills) {
     final siblings = _siblings(fillUp, allFills);
-    FillUp? previousPlein;
-    for (final f in siblings) {
-      if (!f.date.isBefore(fillUp.date)) continue;
-      if (!f.isFullTank) continue;
-      if (previousPlein == null || f.date.isAfter(previousPlein.date)) {
-        previousPlein = f;
-      }
-    }
+    final previousPlein = openingFullTankFor(fillUp, siblings);
     if (previousPlein != null) {
       return FillUpLinkWindow(
         start: previousPlein.date,

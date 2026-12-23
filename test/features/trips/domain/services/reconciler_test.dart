@@ -279,8 +279,8 @@ void main() {
     });
 
     test(
-        'no previous plein → window starts (inclusive) at first fill '
-        'of the same vehicle', () {
+        'no previous full tank → unknown starting level, so no gap is '
+        'claimed', () {
       // Closing plein is the first plein for the vehicle but a
       // partial top-up came earlier. Window is [partial.date,
       // closing.date], both inclusive.
@@ -297,7 +297,7 @@ void main() {
         liters: 30,
         odometerKm: 10500,
       );
-      // Pumped = 20 + 30 = 50, integrated trips = 30 → gap = 20.
+      // Pumped = 20 + 30 = 50, integrated trips = 30.
       final trips = [
         makeTrip(startedAt: DateTime(2026, 4, 10), fuel: 30),
       ];
@@ -306,10 +306,10 @@ void main() {
         allFillUpsForVehicle: [partial, closingPlein],
         tripsForVehicle: trips,
       );
-      expect(result!.action, ReconciliationAction.created);
+      expect(result!.action, ReconciliationAction.skippedNoOpeningFullTank);
       expect(result.pumped, 50);
       expect(result.consumed, 30);
-      expect(result.correction!.liters, 20);
+      expect(result.correction, isNull);
     });
 
     test('vehicle filtering excludes other-vehicle fills and trips', () {

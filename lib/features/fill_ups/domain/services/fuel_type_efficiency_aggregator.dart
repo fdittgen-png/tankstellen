@@ -227,12 +227,15 @@ class FuelTypeEfficiencyAggregator {
     if (contributing.every((f) => f.isCorrection)) return;
 
     // v3: only the fills strictly inside the interval join the burned-tank
-    // tally; the closing plein (always the last contributing entry) refuels
-    // the NEXT tank.
+    // tally; the closing plein (always the last contributing entry) and
+    // anything else bought at that stop refuel the NEXT tank.
     var tally = openingContent == null
         ? null
         : _tally(
-            contributing.sublist(0, contributing.length - 1),
+            [
+              for (final f in contributing.take(contributing.length - 1))
+                if (!isSameFuelStop(f, contributing.last)) f,
+            ],
             from: openingContent,
           );
     var bucket = tally == null

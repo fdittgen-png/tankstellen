@@ -16,11 +16,20 @@ report windows. Purchase totals remain separate; synthetic records are retained.
   after the opening through the closing full count, including physical partials.
 - Synthetic corrections contribute neither volume nor boundaries. Accounting
   correction tallies and the original saved records remain available.
-- Invalid quantities, invalid odometers, ambiguous duplicate/time ordering and
-  independent tank combinations produce explicit rejection categories. Collision
-  keys use epoch microseconds, so UTC/local representations of the same instant
-  cannot hide a partial after the closing event ID. Duplicate
-  identical IDs count once; conflicting copies cannot establish pump truth.
+- Invalid quantities, invalid odometers, ambiguous ordering and independent tank
+  combinations produce explicit rejection categories. Duplicate identical IDs
+  count once; conflicting copies cannot establish pump truth.
+- Only the two boundary readings enter the distance (#4656). A fill without a
+  reading keeps its litres in the window; a full tank without one is no boundary,
+  so the window runs to the next full tank that has a reading. Readings that run
+  backwards still reject the window, because nothing says which one is wrong.
+- Fills at the same instant, such as two entries for one picked day, are ordered
+  by odometer. They are ambiguous only when one of them has no reading.
+- Purchases with the same reading within 12 hours are one stop. Their litres add
+  up, and the last full tank of the stop is the boundary.
+- Recorded trips never enter the measured figure. Calibration compares the pump
+  over the odometer distance with the recordings over the recorded distance, and
+  only when the recordings cover at least 60 % of the tank.
 - Known vehicles are reconstructed independently. The existing single-vehicle
   legacy-unassigned convention is preserved; an unassigned record is never
   counted in several explicitly identified vehicles.

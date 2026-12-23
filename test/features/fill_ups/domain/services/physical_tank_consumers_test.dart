@@ -81,25 +81,95 @@ void main() {
           closeTo(7.0686767169, 1e-9),
         );
       });
-      test('conflicting duplicate and simultaneous fills are unqualified', () {
+      test('conflicting copies of one fill are unqualified', () {
         final opening = physicalFill('a', 1, 40, 10000);
         final closing = physicalFill('b', 8, 27.2, 10597);
         expect(
           consumer.value([opening, closing, closing.copyWith(liters: 28)]),
           isNull,
         );
+      });
+      test('the odometer orders fills logged for the same picked day', () {
+        final opening = physicalFill('z-opening', 1, 40, 10000);
+        final closing = physicalFill('b', 8, 27.2, 10597);
         expect(
-          consumer.value([opening, closing.copyWith(date: opening.date)]),
-          isNull,
+          consumer.value([
+            opening,
+            physicalFill('z-partial', 8, 15, 10300, full: false),
+            closing,
+          ]),
+          closeTo(7.0686767169, 1e-9),
+          reason: 'ID order must not hide a partial after the close',
         );
         expect(
           consumer.value([
             opening,
+            physicalFill('z-partial', 8, 15, 0, full: false),
             closing,
-            physicalFill('z-partial', 8, 15, 10300, full: false),
           ]),
           isNull,
-          reason: 'ID order cannot hide a same-time partial after the close',
+          reason: 'without a reading its side of the close is unknown',
+        );
+      });
+      for (final firstIsFull in [false, true]) {
+        test('two purchases at the closing stop add up, '
+            'first full=$firstIsFull', () {
+          expect(
+            consumer.value([
+              physicalFill('a', 1, 40, 10000),
+              physicalFill('p', 8, 15, 10597, full: firstIsFull),
+              physicalFill('b', 8, 27.2, 10597).copyWith(
+                date: DateTime.utc(2026, 1, 8, 0, 5),
+              ),
+            ]),
+            closeTo(7.0686767169, 1e-9),
+          );
+        });
+      }
+      test('a second purchase at the opening stop is not burned later', () {
+        expect(
+          consumer.value([
+            physicalFill('a', 1, 20, 10000),
+            physicalFill('a2', 1, 20, 10000).copyWith(
+              date: DateTime.utc(2026, 1, 1, 0, 5),
+            ),
+            physicalFill('b', 8, 42.2, 10597),
+          ]),
+          closeTo(7.0686767169, 1e-9),
+        );
+      });
+      test('a reading repeated days later is a typo, not a stop', () {
+        expect(
+          consumer.value([
+            physicalFill('a', 1, 40, 10000),
+            physicalFill('b', 8, 42.2, 10000),
+          ]),
+          isNull,
+        );
+      });
+      for (final missing in [0.0, double.nan]) {
+        for (final full in [false, true]) {
+          test('a fill without a reading ($missing, full=$full) keeps '
+              'its litres in the tank', () {
+            expect(
+              consumer.value([
+                physicalFill('a', 1, 40, 10000),
+                physicalFill('p', 3, 15, missing, full: full),
+                physicalFill('b', 8, 27.2, 10597),
+              ]),
+              closeTo(7.0686767169, 1e-9),
+            );
+          });
+        }
+      }
+      test('an odometer running backwards withholds the figure', () {
+        expect(
+          consumer.value([
+            physicalFill('a', 1, 40, 10000),
+            physicalFill('p', 3, 15, 10900, full: false),
+            physicalFill('b', 8, 27.2, 10597),
+          ]),
+          isNull,
         );
       });
       test('independent tank and vehicle identities cannot be combined', () {
@@ -114,7 +184,7 @@ void main() {
           isNull,
         );
       });
-      test('UTC and local representations cannot hide a same-time partial', () {
+      test('UTC and local forms of one instant are ordered by odometer', () {
         final opening = physicalFill('a', 1, 40, 10000);
         final closing = physicalFill('b', 8, 27.2, 10597);
         final partial = physicalFill(
@@ -128,8 +198,11 @@ void main() {
         expect(partial.date.isUtc, isFalse);
         expect(closing.date.isAtSameMomentAs(partial.date), isTrue);
         // Keep closing last in the supplied list so the history consumer
-        // explicitly reads it; production sorts the partial AFTER its ID.
-        expect(consumer.value([opening, partial, closing]), isNull);
+        // explicitly reads it; production sorts by odometer.
+        expect(
+          consumer.value([opening, partial, closing]),
+          closeTo(7.0686767169, 1e-9),
+        );
       });
       test('a petrol blend remains valid aggregate pump consumption', () {
         expect(
@@ -176,6 +249,38 @@ void main() {
     expect(ConsumptionStats.fromFillUps(fills).avgConsumptionL100km, 6.25);
     expect(closedTankPeriods(fills).map((p) => p.lPer100Km), [10, 5]);
     expect(fillAnchoredAvgLPer100Km(fills, maxWindows: 0), isNull);
+  });
+  test('distance driven ignores a missing first reading', () {
+    final stats = ConsumptionStats.fromFillUps([
+      physicalFill('a', 1, 40, 0),
+      physicalFill('b', 4, 20, 10000),
+      physicalFill('c', 8, 30, 10600),
+    ]);
+    expect(stats.totalDistanceKm, 600);
+  });
+  test('the trip window opens where the measured window opens', () {
+    final opening = physicalFill('a', 1, 40, 10000);
+    final noReading = physicalFill('n', 3, 15, 0);
+    final firstPump = physicalFill('b1', 8, 15, 10597);
+    final closing = physicalFill(
+      'b2',
+      8,
+      27.2,
+      10597,
+    ).copyWith(date: DateTime.utc(2026, 1, 8, 0, 5));
+    final fills = [closing, firstPump, noReading, opening];
+    expect(openingFullTankFor(closing, fills)?.id, 'a');
+    expect(physicalTankWindows(fills).closed.single.opening.id, 'a');
+    expect(openingFullTankFor(opening, fills), isNull);
+  });
+  test('another grade bought at the closing stop was not burned', () {
+    final period = closedTankPeriods([
+      physicalFill('a', 1, 40, 10000),
+      physicalFill('p', 8, 15, 10597, full: false, fuel: FuelType.e85),
+      physicalFill('b', 8, 27.2, 10597),
+    ]).single;
+    expect(period.liters, closeTo(42.2, 1e-9));
+    expect(period.hasMixedPhysicalFuel, isFalse);
   });
   test('rejections state why an interval is not qualified', () {
     final opening = physicalFill('a', 1, 40, 10000);

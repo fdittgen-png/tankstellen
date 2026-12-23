@@ -405,7 +405,7 @@ void main() {
     // #4428 — 967 → 984: `add` is the one save whose device location is
     // evidence about the record being written, so it reads the detected
     // country (guarded) and hands it to the repository's currency rule.
-    'lib/features/fill_ups/providers/consumption_providers.dart': 984,
+    'lib/features/fill_ups/providers/consumption_providers.dart': 950,
     'lib/features/obd2/data/transport/flutter_blue_plus_elm_channel.dart': 948,
     // #4233 — 910 → 900: the profile-η_v rule moved to a pure domain
     // function (then shared with the pull reader); the fuzzy stage call
