@@ -194,12 +194,14 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           for leg in "${!LEGS[@]}"; do
             r="${LEGS[$leg]}"
-            icon="✅"
+            # Only `success` passes. GitHub also reports results outside the
+            # documented four: a lost runner gave `abandoned`, which counted
+            # as green and closed the failure issue (#4655).
             case "$r" in
-              failure) icon="❌"; FAILED=$((FAILED+1));;
-              cancelled) icon="🚫"; FAILED=$((FAILED+1));;
+              success) icon="✅";;
               skipped-by-design*|manual*) icon="⏭️";;
-              skipped) icon="❌"; FAILED=$((FAILED+1));;
+              cancelled) icon="🚫"; FAILED=$((FAILED+1));;
+              *) icon="❌"; FAILED=$((FAILED+1));;
             esac
             echo "| $leg | $icon $r |" >> "$GITHUB_STEP_SUMMARY"
           done
@@ -213,7 +215,7 @@ jobs:
           if [ "$FAILED" -gt 0 ]; then
             : > failed-excerpt.txt
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
-              --jq '.jobs[] | select(.conclusion == "failure") | "\(.id) \(.name)"' > failed-jobs.txt || true
+              --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != null) | "\(.id) \(.name)"' > failed-jobs.txt || true
             while read -r JOB_ID JOB_NAME; do
               gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$JOB_ID/logs" > job.log 2>/dev/null || continue
               echo "== $JOB_NAME" >> failed-excerpt.txt
@@ -260,7 +262,7 @@ jobs:
             echo ""
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo ""
-            echo "<details><summary>Error excerpt (last 120 log lines of the failed jobs)</summary>"
+            echo "<details><summary>Error lines of the failed jobs</summary>"
             echo ""
             echo '```'
             cat failed-excerpt.txt

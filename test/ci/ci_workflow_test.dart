@@ -1200,6 +1200,26 @@ void main() {
       expect(notify, contains('gh issue comment'));
       expect(notify, contains('gh issue close'));
     });
+
+    test('any leg result other than success counts as failed (#4655)', () {
+      final notify = _jobBody(read('release-train.yml'), 'notify');
+      final start = notify.indexOf(r'case "$r" in');
+      final script =
+          'for r in success failure cancelled skipped abandoned '
+          "'manual (x)' 'skipped-by-design (x)'; do FAILED=0\n"
+          '${notify.substring(start, notify.indexOf('esac', start))}esac\n'
+          r'echo "$r=$FAILED"; done';
+      final result = Process.runSync('bash', ['-c', script]);
+      expect('${result.stdout}'.trim().split('\n'), [
+        'success=0',
+        'failure=1',
+        'cancelled=1',
+        'skipped=1',
+        'abandoned=1',
+        'manual (x)=0',
+        'skipped-by-design (x)=0',
+      ]);
+    });
   });
 
   group('#4161 — production promotion is gated on a driven artifact', () {

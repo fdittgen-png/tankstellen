@@ -106,11 +106,11 @@ jobs:
             --json number,title \
             --jq "[.[] | select(.title == \"$TRACKING_ISSUE_TITLE\")][0].number // \"\"")
           if [ -n "$EXISTING" ]; then
-            echo "All endpoints healthy — closing tracking issue #$EXISTING."
+            echo "No dead endpoint — closing tracking issue #$EXISTING."
             gh issue close "$EXISTING" \
-              --comment "All active endpoints healthy again (canary run ${{ github.run_id }})."
+              --comment "No endpoint is dead any more. Hosts that refuse GitHub runners are listed as UNVERIFIED in canary run ${{ github.run_id }}."
           else
-            echo "All endpoints healthy; no open tracking issue."
+            echo "No dead endpoint; no open tracking issue."
           fi
 
       - name: Summary
