@@ -345,7 +345,11 @@ jobs:
 
   release:
     needs: [pre-check, build-android, build-ios]
-    if: needs.pre-check.outputs.commit_count != '0'
+    # Android alone is enough to publish. The default `success()` skipped the
+    # whole release when GitHub had no macOS runner for the iOS build.
+    if: >-
+      !cancelled() && needs.pre-check.outputs.commit_count != '0'
+      && needs.build-android.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -365,6 +369,7 @@ jobs:
           path: artifacts/android
 
       - name: Download iOS artifacts
+        if: needs.build-ios.result == 'success'
         uses: actions/download-artifact@v8
         with:
           name: ios-release
@@ -372,6 +377,8 @@ jobs:
 
       - name: Compose release notes
         id: notes
+        env:
+          IOS_RESULT: ${{ needs.build-ios.result }}
         run: |
           set -euo pipefail
           BASE='${{ needs.pre-check.outputs.base_sha }}'
@@ -443,9 +450,13 @@ jobs:
             echo "**Android (Play flavor, signed):**"
             echo "- \`app-play-release.aab\` — Play Store bundle"
             echo
-            echo "**iOS (App Store distribution, signed):**"
-            echo "- \`Runner.ipa\` — distribution build (TestFlight / App Store; not directly sideloadable on consumer devices)"
-            echo "- \`*.app.dSYM.zip\` — debug symbols for crash symbolication"
+            if [ "$IOS_RESULT" = success ]; then
+              echo "**iOS (App Store distribution, signed):**"
+              echo "- \`Runner.ipa\` — distribution build (TestFlight / App Store; not directly sideloadable on consumer devices)"
+              echo "- \`*.app.dSYM.zip\` — debug symbols for crash symbolication"
+            else
+              echo "**iOS:** not included, because this night's iOS build did not finish."
+            fi
             echo
             echo "### 📱 Install / update"
             echo
@@ -487,7 +498,7 @@ jobs:
           # an extra dSYM zip from a workspace target (e.g. WidgetKit
           # extension once it's wired) gets included automatically.
           mapfile -t ASSETS < <(
-            find artifacts/android artifacts/ios -type f \
+            find artifacts -type f \
               \( -name '*.aab' -o -name '*.apk' -o -name '*.ipa' -o -name '*.dSYM.zip' \) \
               | sort
           )
@@ -541,6 +552,8 @@ jobs:
 
       - name: Summary
         if: always()
+        env:
+          IOS_RESULT: ${{ needs.build-ios.result }}
         run: |
           {
             echo "## Daily GitHub Release"
@@ -548,7 +561,7 @@ jobs:
             echo "- **Tag:** [\`${{ needs.pre-check.outputs.tag }}\`](https://github.com/${{ github.repository }}/releases/tag/${{ needs.pre-check.outputs.tag }})"
             echo "- **Build number:** ${{ needs.pre-check.outputs.build_number }}"
             echo "- **Commits since last release:** ${{ needs.pre-check.outputs.commit_count }}"
-            echo "- **Artifacts:** Android AAB + 3× APK splits, iOS IPA + dSYMs"
+            echo "- **Artifacts:** Android AAB; iOS IPA + dSYMs: $IOS_RESULT"
           } >> "$GITHUB_STEP_SUMMARY"
 
   skipped-summary:
