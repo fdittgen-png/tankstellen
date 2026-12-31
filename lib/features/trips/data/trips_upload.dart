@@ -3,6 +3,10 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show PostgrestException;
+
 import '../../../core/logging/app_log.dart';
 import '../../../core/logging/error_logger.dart';
 import '../../../core/sync/sync_pull_lease.dart';
@@ -45,36 +49,83 @@ abstract final class TripsUpload {
   }
 
   /// Null-timestamp entries are skipped (NOT-NULL summary columns), entries
-  /// with no samples/gpsd add no details row, and the two upserts are
-  /// isolated so one failure never blocks the other.
+  /// with no samples/gpsd add no details row.
   ///
-  /// Details go first: the summary row is what marks a trip as uploaded, so
-  /// a pass cut off in between repeats the batch instead of leaving the
-  /// server without the samples.
+  /// The summary row is what marks a trip as uploaded, so it is only written
+  /// once the samples are settled: stored, or refused by the server for good.
+  /// A trip whose samples failed for any other reason is left out and tried
+  /// again on the next pass, also when the pass is cut off in between.
   static Future<void> _upload(
       SyncTransport t, List<TripHistoryEntry> batch) async {
     SyncPullLease.current?.checkLive();
-    await _upsert(t, 'trip_details',
-        TripsSyncRows.buildDetailRows(batch, t.userId));
-    await _upsert(t, 'trip_summaries',
-        TripsSyncRows.buildSummaryRows(batch, t.userId));
+    final settled = await _uploadDetails(t, batch);
+    try {
+      await _upsert(t, 'trip_summaries',
+          TripsSyncRows.buildSummaryRows(settled, t.userId));
+    } catch (e, st) {
+      if (_isFenced(e)) rethrow;
+      _logFailure(e, st, 'trip_summaries');
+    }
   }
 
-  /// A fenced upsert (#4337/#4377) is NOT isolated: it rethrows so the
-  /// merge stops at once instead of trying the next table.
+  /// Sends the samples of [batch]; returns the trips whose summary may follow.
+  /// One refused row fails the whole request, so a refused batch is repeated
+  /// trip by trip: only the refused trip goes on without its samples, rather
+  /// than being resent at every launch and missing on the other devices.
+  static Future<List<TripHistoryEntry>> _uploadDetails(
+      SyncTransport t, List<TripHistoryEntry> batch) async {
+    try {
+      await _upsert(t, 'trip_details',
+          TripsSyncRows.buildDetailRows(batch, t.userId));
+      return batch;
+    } catch (e, st) {
+      if (_isFenced(e)) rethrow;
+      if (!isRefusedForGood(e)) {
+        _logFailure(e, st, 'trip_details');
+        // A trip without samples has nothing to wait for.
+        return [
+          for (final trip in batch)
+            if (trip.samples.isEmpty && trip.gpsSampleDiagnostics.isEmpty) trip,
+        ];
+      }
+      if (batch.length == 1) {
+        _logFailure(e, st, 'trip_details');
+        return batch;
+      }
+      return [
+        for (final trip in batch) ...await _uploadDetails(t, [trip]),
+      ];
+    }
+  }
+
+  /// Whether the server answered that it will never take this row: bad data
+  /// (SQLSTATE 22/23), too large, or no such table or column on an older
+  /// self-hosted schema. Everything else (network, timeout, login, server
+  /// trouble) may pass next time.
+  @visibleForTesting
+  static bool isRefusedForGood(Object error) {
+    if (error is! PostgrestException) return false;
+    final code = error.code ?? '';
+    return RegExp(r'^(2[23]\w{3}|42P01|42703|PGRST20[45]|400|404|413)$')
+        .hasMatch(code);
+  }
+
   static Future<void> _upsert(
     SyncTransport t,
     String table,
     List<Map<String, dynamic>> rows,
   ) async {
     if (rows.isEmpty) return;
-    try {
-      await t.upsert(table, rows, onConflict: 'user_id,id');
-    } catch (e, st) {
-      if (e is SyncFencedException || e is SyncPullAbandonedException) rethrow;
-      log.error(e, st,
-          layer: ErrorLayer.sync,
-          context: {'where': 'TripsUpload._upsert $table FAILED'});
-    }
+    await t.upsert(table, rows, onConflict: 'user_id,id');
   }
+
+  /// A fenced upsert (#4337/#4377) stops the merge at once instead of trying
+  /// the next table.
+  static bool _isFenced(Object e) =>
+      e is SyncFencedException || e is SyncPullAbandonedException;
+
+  static void _logFailure(Object e, StackTrace st, String table) => log.error(
+      e, st,
+      layer: ErrorLayer.sync,
+      context: {'where': 'TripsUpload $table FAILED'});
 }
