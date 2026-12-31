@@ -68,9 +68,12 @@ mixin _TripRecordingEventHandlers on ConsumerState<TripRecordingScreen> {
           if (_pin.isPinned) await _pin.disable();
           if (!mounted) return;
           _pin.clearPinned();
-          // A new session must not be reset by a completed old stop.
+          // Never reset retained recovery after a failed/unknown save,
+          // or a new session after an older stop completes.
           final current = ref.read(tripRecordingProvider);
-          if (current.phase == TripRecordingPhase.finished) {
+          final confirmed = !result.saveFailed &&
+              (result.entryId != null || result.discardedNoMovement);
+          if (confirmed && current.phase == TripRecordingPhase.finished) {
             ref.read(tripRecordingProvider.notifier).reset();
           }
           final entryId = result.entryId;

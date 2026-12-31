@@ -401,7 +401,7 @@ void main() {
     // the failed-write case and its retry landed.
     // #4675 — extract pin-help and navigation/hint collaborators so the
     // recording controls and stop error recovery do not grow the library.
-    'lib/features/trips/presentation/screens/trip_recording_screen.dart': 707,
+    'lib/features/trips/presentation/screens/trip_recording_screen.dart': 710,
     // #4322 — 973 → 967: the tankFuelKey rule left for the domain
     // `tankFuelKeyOf`, read from the evidence-only tank blend.
     // #4428 — 967 → 984: `add` is the one save whose device location is

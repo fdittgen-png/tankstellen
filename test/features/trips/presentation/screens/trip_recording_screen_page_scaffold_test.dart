@@ -28,6 +28,30 @@ class _FakeTripRecording extends TripRecording {
   int resumeCalls = 0;
   int gpsStarts = 0;
   int cancels = 0;
+  int resetCalls = 0;
+  TripRecordingPhase get currentPhase => state.phase;
+  TripRecordingPhase? failedStopPhase;
+
+  @override
+  Future<StoppedTripResult> stop({bool automatic = false}) async {
+    final phase = failedStopPhase;
+    if (phase == null) return const StoppedTripResult.empty();
+    _initial = _initial.copyWith(phase: phase);
+    state = _initial;
+    return StoppedTripResult(
+      summary: const StoppedTripResult.empty().summary,
+      odometerStartKm: null,
+      odometerLatestKm: null,
+      saveFailed: true,
+    );
+  }
+
+  @override
+  void reset() {
+    resetCalls++;
+    _initial = const TripRecordingState();
+    state = _initial;
+  }
 
   @override
   TripRecordingState build() => _initial;
@@ -204,6 +228,34 @@ void main() {
       expect(fake.gpsStarts, 0);
       expect(find.byType(TripRecordingScreen), findsNothing);
     });
+
+    for (final recoveryPhase in [
+      TripRecordingPhase.paused,
+      TripRecordingPhase.finished,
+    ]) {
+      testWidgets('a failed stop never resets retained $recoveryPhase',
+          (tester) async {
+        final fake = _FakeTripRecording(_recordingState())
+          ..failedStopPhase = recoveryPhase;
+        await pumpApp(tester, const TrajetsRecordFab(), overrides: [
+          tripRecordingProvider.overrideWith(() => fake),
+          featureFlagsProvider.overrideWith(_GpsOnlyFlags.new),
+          wakelockFacadeProvider.overrideWithValue(_FakeWakelockFacade()),
+          recordingProfileOverride() as Object,
+        ]);
+        await tester.tap(find.byKey(const Key('trajets_start_recording_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.byKey(const Key('tripStopButton')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(fake.resetCalls, 0);
+        expect(fake.currentPhase, recoveryPhase);
+        expect(find.byType(TripRecordingScreen), findsNothing);
+        expect(fake.gpsStarts, 0);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
 
     for (final phase in [TripRecordingPhase.connecting,
       TripRecordingPhase.degradedGpsOnly, TripRecordingPhase.saving]) {
