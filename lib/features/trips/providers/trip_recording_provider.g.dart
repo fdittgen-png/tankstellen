@@ -76,7 +76,7 @@ final class TripRecordingProvider
   }
 }
 
-String _$tripRecordingHash() => r'2be17e638bba1904f885050824d95e1469da6872';
+String _$tripRecordingHash() => r'401423940c97839f09561d122174caf0652758d2';
 
 /// App-wide owner of the trip recording (#726).
 ///

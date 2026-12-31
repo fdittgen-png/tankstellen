@@ -62,6 +62,13 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          '0100': '41 00 FF FF FF FF>',
+          '0120': '41 20 FF FF FF FF>',
+          '0140': '41 40 FF FF FF FF>',
+          '0160': '41 60 FF FF FF FF>',
+          '0180': '41 80 FF FF FF FF>',
+          '01A0': '41 A0 FF FF FF FF>',
+          '01C0': '41 C0 FF FF FF FE>',
           '01A6': 'NO DATA>',
         };
 
@@ -133,8 +140,12 @@ void main() {
       // Simulate the scanner fire-ing onReconnect (the production
       // scanner self-stops, fires the callback, and that's the
       // contract the controller relies on).
+      final fresh = Obd2Service(FakeObd2Transport(initResponses()));
+      await fresh.connect();
+      await fresh.discoverSupportedPids();
+      ctl.replaceService(fresh);
       capturedOnReconnect!.call();
-      // onReconnect flows into resume() synchronously.
+      // onReconnect can resume immediately because this bus is proven.
 
       expect(
         ctl.currentState,
@@ -316,7 +327,12 @@ void main() {
                 'silent window');
 
         // The scanner finds the adapter inside the window.
+        final fresh = Obd2Service(FakeObd2Transport(initResponses()));
+        await fresh.connect();
+        await fresh.discoverSupportedPids();
+        ctl.replaceService(fresh);
         capturedOnReconnect!.call();
+        ctl.debugObserveHighPriorityParse(937.0);
 
         expect(ctl.currentState, TripRecordingControllerState.recording,
             reason: 'a silent reconnect must keep the state at '
@@ -464,6 +480,7 @@ void main() {
         // ticking inside the test window.
         final transport = FakeObd2Transport({
           ...initResponses(),
+          '0100': '41 00 BE 3F A8 13>',
           '010D': '41 0D 32>', // 50 km/h
           '010C': '41 0C 0E A6>', // ~937 rpm
         });
@@ -558,6 +575,7 @@ void main() {
         // The NEW, healthy transport built by the (simulated) reconnect.
         final liveTransport = _LiveTransport({
           ...initResponses(),
+          '0100': '41 00 BE 3F A8 13>',
           '010D': '41 0D 32>', // 50 km/h
           '010C': '41 0C 0E A6>', // ~937 rpm
         });
@@ -798,6 +816,7 @@ void main() {
         // PID, so a 50 km/h reading proves the loop polls the LIVE transport.
         final liveTransport = _LiveTransport({
           ...initResponses(),
+          '0100': '41 00 BE 3F A8 13>',
           '010D': '41 0D 32>', // 50 km/h
           '010C': '41 0C 0E A6>', // ~937 rpm
         });

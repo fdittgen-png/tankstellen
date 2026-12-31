@@ -95,6 +95,7 @@ class Obd2LinkSupervisor {
   StreamSubscription<Obd2LinkDropEvent>? _dropSubscription;
   Obd2Service? _service;
   Future<Obd2Service?>? _attemptInFlight;
+  Future<Obd2Service?>? _resetInFlight;
   // #4343 — bumped only by [disconnect]; older work never adopts or dials.
   int _intent = 0, _attemptInFlightIntent = 0;
   Timer? _backoffTimer;

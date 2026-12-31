@@ -59,6 +59,9 @@ mixin _TripRecordingEmit
       return;
     }
 
+    // Never integrate a held reading from the previous adapter while a
+    // protocol gate is open. The GPS-degraded path above remains active.
+    if (_protocolWorkInFlight) return;
     final snap = _liveSampleSnapshot;
     final nowTs = _now();
 
@@ -96,6 +99,7 @@ mixin _TripRecordingEmit
       }
       return;
     }
+    if (_awaitingFreshEngineData) return;
     final fuelRate = snap.deriveFuelRateLPerHour();
     // #1858 — fold this tick into the trip's η_v recompute provenance.
     // Speed-density fuel is the only η_v-derived branch; PID 5E / MAF

@@ -42,6 +42,13 @@ Map<String, String> _noFuelPidResponses() => const {
       'ATL0': 'OK>',
       'ATH0': 'OK>',
       'ATSP0': 'OK>',
+      '0100': '41 00 FF FF FF FF>',
+      '0120': '41 20 FF FF FF FF>',
+      '0140': '41 40 FF FF FF FF>',
+      '0160': '41 60 FF FF FF FF>',
+      '0180': '41 80 FF FF FF FF>',
+      '01A0': '41 A0 FF FF FF FF>',
+      '01C0': '41 C0 FF FF FF FE>',
       '010C': '41 0C 0E A6>', // RPM ~937.5
       '010D': '41 0D 32>', // 50 km/h
       '0111': '41 11 40>', // throttle ~25 %
@@ -154,6 +161,13 @@ void main() {
         'ATL0': 'OK>',
         'ATH0': 'OK>',
         'ATSP0': 'OK>',
+        '0100': '41 00 FF FF FF FF>',
+        '0120': '41 20 FF FF FF FF>',
+        '0140': '41 40 FF FF FF FF>',
+        '0160': '41 60 FF FF FF FF>',
+        '0180': '41 80 FF FF FF FF>',
+        '01A0': '41 A0 FF FF FF FF>',
+        '01C0': '41 C0 FF FF FF FE>',
         '010C': '41 0C 0E A6>', // RPM only
         '010D': 'NO DATA>', // speed PID ABSENT
         '015E': 'NO DATA>',

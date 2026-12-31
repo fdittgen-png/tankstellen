@@ -14,7 +14,7 @@ import 'trip_history_provider.dart';
 typedef RecoveredFinaliseDeps = ({
   TripHistoryRepository? historyRepo,
   TripHistoryList? historyList,
-  Future<AutoRecordBadgeService>? badge,
+  Future<AutoRecordBadgeService?>? badge,
 });
 
 /// Resolve every Riverpod-backed dependency of the recovered finalise
@@ -30,7 +30,7 @@ RecoveredFinaliseDeps recoveredFinaliseDeps(Ref ref,
     {required bool automatic}) {
   TripHistoryRepository? historyRepo;
   TripHistoryList? historyList;
-  Future<AutoRecordBadgeService>? badge;
+  Future<AutoRecordBadgeService?>? badge;
   try {
     historyRepo = ref.read(tripHistoryRepositoryProvider);
   } catch (e, st) {
@@ -41,12 +41,36 @@ RecoveredFinaliseDeps recoveredFinaliseDeps(Ref ref,
   } catch (e, st) {
     log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording recovered finalise: history list read failed'});
   }
-  if (automatic) {
-    try {
-      badge = ref.read(autoRecordBadgeServiceProvider.future);
-    } catch (e, st) {
-      log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording recovered finalise: badge service read failed'});
-    }
-  }
+  badge = readSavedTripBadge(ref, automatic: automatic);
   return (historyRepo: historyRepo, historyList: historyList, badge: badge);
+}
+
+/// Capture the future synchronously and handle its errors immediately; a
+/// platform service may fail or remain unresolved while the save lands.
+Future<AutoRecordBadgeService?>? readSavedTripBadge(Ref ref,
+    {required bool automatic}) {
+  if (!automatic) return null;
+  try {
+    return ref.read(autoRecordBadgeServiceProvider.future)
+        .then<AutoRecordBadgeService?>((service) => service,
+            onError: (Object e, StackTrace st) {
+      log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording badge service failed'});
+      return null;
+    });
+  } catch (e, st) {
+    log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording badge service read failed'});
+    return null;
+  }
+}
+
+/// Optional notification work must never hold the recording's terminal slot.
+/// Call detached, only after the local history write is confirmed.
+Future<void> incrementSavedTripBadge(Future<AutoRecordBadgeService?>? future) async {
+  try {
+    if (future == null) return;
+    final badge = await future;
+    if (badge != null) await badge.increment();
+  } catch (e, st) {
+    log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording badge increment failed'});
+  }
 }

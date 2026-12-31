@@ -111,15 +111,15 @@ class DroppedSessionRepoResolver {
   /// #4311 — the two deletes run ONLY once the history write landed: while
   /// the trip is not in history, those rows are the only copy a relaunch
   /// can recover. The lifecycle flag flips + emit stay on the manager.
-  Future<void> finaliseToHistory(
+  Future<bool> finaliseToHistory(
     DroppedSessionHost host, {
     String? dropReason,
   }) async {
     final id = host.sessionId;
     final historyRepo = resolveHistory();
-    if (historyRepo == null || id == null) return;
+    if (historyRepo == null || id == null) return false;
     try {
-      await historyRepo.save(TripHistoryEntry(
+      final saved = await historyRepo.save(TripHistoryEntry(
         id: id,
         vehicleId: host.vehicleId,
         summary: host.buildFinalSummary(),
@@ -133,13 +133,15 @@ class DroppedSessionRepoResolver {
           detail: dropReason,
         ),
       ));
+      if (!saved) return false;
     } catch (e, st) {
       log.error(e, st, layer: ErrorLayer.storage, context: const {'where': 'DroppedSessionManager grace finalise'});
-      return;
+      return false;
     }
     deletePausedRow(id);
     // #3250 — clear the active-trip WAL: this trip is now in history, so the
     // launch-time recovery must not resurrect it as a paused session.
-    await resolveActive()?.clearSnapshot();
+    await resolveActive()?.clearSnapshot(expectedId: id);
+    return true;
   }
 }

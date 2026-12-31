@@ -77,7 +77,7 @@ mixin _TripRecordingBuild on _TripRecordingEventHandlers {
                 ModalRoute.of(context)?.isCurrent != true) {
               return;
             }
-            leaveRecordingRoute(context);
+            leaveRecordingRoute<TripSaveResult?>(context);
           });
         }
       },
@@ -220,7 +220,7 @@ mixin _TripRecordingBuild on _TripRecordingEventHandlers {
                     final current = ref.read(tripRecordingProvider);
                     if (!_stopping && !ref.read(recordingStopBusyProvider) &&
                         (current.isActive || current.isConnecting)) {
-                      runObd2ConnectionReset(context, ref);
+                      unawaited(runObd2ConnectionReset(context, ref));
                     }
                   },
                 ),

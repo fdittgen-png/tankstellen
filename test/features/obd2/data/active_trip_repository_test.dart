@@ -180,6 +180,14 @@ void main() {
       expect(repo.loadSnapshot(), isNull);
     });
 
+    test('a delayed clear cannot remove a newer session', () async {
+      await repo.saveSnapshot(snapshotFor(id: 'new-id'));
+      await repo.clearSnapshot(expectedId: 'old-id');
+      expect(repo.loadSnapshot()?.id, 'new-id');
+      await repo.clearSnapshot(expectedId: 'new-id');
+      expect(repo.loadSnapshot(), isNull);
+    });
+
     test('clearSnapshot is idempotent on an empty box', () async {
       // Should not throw even when nothing is on disk.
       await repo.clearSnapshot();

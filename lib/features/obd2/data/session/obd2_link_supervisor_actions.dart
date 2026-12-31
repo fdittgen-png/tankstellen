@@ -20,8 +20,12 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
   ///    escalation, recycles whatever half-dead service is still held
   ///    (full close, fresh socket — research rule 8) and dials anew
   ///    through the single-flight machinery.
-  Future<Obd2Service?> resetLink() async {
+  Future<Obd2Service?> resetLink() =>
+      _resetInFlight ??= _resetOnce().whenComplete(() => _resetInFlight = null);
+
+  Future<Obd2Service?> _resetOnce() async {
     if (_disposed) return null;
+    final intent = _intent;
     final live = _service;
     if (live != null) {
       try {
@@ -39,6 +43,7 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
         );
       }
     }
+    if (_disposed || intent != _intent) return null;
     return connect();
   }
 

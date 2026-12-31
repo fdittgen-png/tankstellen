@@ -50,6 +50,13 @@ Map<String, String> _handshake() => {
       'ATL0': 'OK>',
       'ATH0': 'OK>',
       'ATSP0': 'OK>',
+      '0100': '41 00 FF FF FF FF>',
+      '0120': '41 20 FF FF FF FF>',
+      '0140': '41 40 FF FF FF FF>',
+      '0160': '41 60 FF FF FF FF>',
+      '0180': '41 80 FF FF FF FF>',
+      '01A0': '41 A0 FF FF FF FF>',
+      '01C0': '41 C0 FF FF FF FE>',
       '010C': '41 0C 0E A6>', // RPM ~937 (idle, present from the start)
       '01A6': 'NO DATA>', // no odometer → distance via GPS/virtual
       '0902': 'NO DATA>', // no VIN

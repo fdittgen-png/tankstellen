@@ -219,6 +219,9 @@ mixin _TripRecordingSessionState {
   /// are single methods on the collaborator now, so no caller can do
   /// half of one.
   final TripRunState _run = TripRunState();
+  bool _needsReattach = false;
+  int _serviceGeneration = 0;
+  bool _awaitingFreshEngineData = false;
   // #4073 — derived from `_startedAt` (never cleared), not a second field.
   String? get _sessionId => _startedAt?.toIso8601String();
 

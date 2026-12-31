@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:hive/hive.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../../core/feedback/auto_record_badge_provider.dart';
 import '../../../core/storage/hive_boxes.dart';
 import '../../../core/time/app_clock.dart';
 import '../data/trips_sync.dart';
@@ -152,7 +151,7 @@ class TripRecording extends _$TripRecording
   }) async {
     // C1 (#4162) — a hands-free start never takes over a manual start
     // whose adapter is still connecting: the user already asked for it.
-    if (state.isActive || _startInProgress ||
+    if (state.isActive || _startInProgress || _stopInFlight != null ||
         (automatic && state.isConnecting)) {
       return StartTripOutcome.alreadyActive;
     }
@@ -180,6 +179,13 @@ class TripRecording extends _$TripRecording
     return StartTripOutcome.needsPicker;
   }
 
+  /// The coordinator owns an opaque connecting attempt. An old dial may
+  /// finish after a cancel/reopen, but it may never start that newer trip.
+  Future<void> startForConnectAttempt(Obd2Service service, int generation) async {
+    if (!isCurrentConnectAttempt(generation)) return;
+    await start(service);
+  }
+
   /// Begin a recording session backed by [service]. The provider
   /// takes ownership of the service — don't disconnect it from the
   /// caller; [stop] handles the full teardown.
@@ -196,7 +202,7 @@ class TripRecording extends _$TripRecording
     // UI start firing together) is rejected instead of orphaning a
     // second controller. Cleared in a `finally` so a throwing start
     // never locks recording out permanently.
-    if (state.isActive || _startInProgress) return;
+    if (state.isActive || _startInProgress || _stopInFlight != null) return;
     _startInProgress = true;
     if (!automatic) {
       // #3313 — manual (foreground) start: prompt once, FGS-gated. Auto
@@ -269,7 +275,7 @@ class TripRecording extends _$TripRecording
   ///  - [StartTripOutcome.alreadyActive] when a trip is already
   ///    running (OBD2 or GPS-only).
   Future<StartTripOutcome> startGpsOnly() async {
-    if (state.isActive || _startInProgress) {
+    if (state.isActive || _startInProgress || _stopInFlight != null) {
       return StartTripOutcome.alreadyActive;
     }
     _startInProgress = true;

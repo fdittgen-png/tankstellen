@@ -79,10 +79,11 @@ enum TripRecordingPhase {
 /// * `degradedGpsOnly → recording` (the engine data came back, #4196),
 ///   `→ paused` (the user), `→ pausedDueToDrop` (GPS died too), `→ saving`
 ///   (Stop), `→ finished` (the parked auto-finalise, #3862).
-/// * `saving → finished | idle` — the OBD2 and the GPS-only stop resolve
-///   differently (#2548).
+/// * `saving → finished | idle` — successful stop; `→ pausedDueToDrop`
+///   when the recovery snapshot could not be saved and still needs retry.
 /// * `finished → idle | connecting | recording` — the summary was
-///   consumed, or the next trip began without consuming it.
+///   consumed, or the next trip began without consuming it. A failed
+///   automatic history write restores its retryable paused snapshot.
 ///
 /// A write that keeps the phase is not a transition and is always
 /// allowed: the live loop republishes `recording` on every reading.
@@ -106,9 +107,12 @@ const Map<TripRecordingPhase, Set<TripRecordingPhase>>
     TripRecordingPhase.connecting,
     TripRecordingPhase.recording,
     TripRecordingPhase.pausedDueToDrop,
+    TripRecordingPhase.degradedGpsOnly,
   },
   TripRecordingPhase.connecting: {
     TripRecordingPhase.recording,
+    TripRecordingPhase.degradedGpsOnly,
+    TripRecordingPhase.pausedDueToDrop,
     TripRecordingPhase.idle,
   },
   TripRecordingPhase.recording: {
@@ -120,11 +124,13 @@ const Map<TripRecordingPhase, Set<TripRecordingPhase>>
   },
   TripRecordingPhase.paused: {
     TripRecordingPhase.recording,
+    TripRecordingPhase.degradedGpsOnly,
     TripRecordingPhase.pausedDueToDrop,
     TripRecordingPhase.saving,
   },
   TripRecordingPhase.pausedDueToDrop: {
     TripRecordingPhase.recording,
+    TripRecordingPhase.degradedGpsOnly,
     TripRecordingPhase.saving,
     TripRecordingPhase.finished,
     TripRecordingPhase.idle,
@@ -137,10 +143,13 @@ const Map<TripRecordingPhase, Set<TripRecordingPhase>>
     TripRecordingPhase.finished,
   },
   TripRecordingPhase.saving: {
+    TripRecordingPhase.pausedDueToDrop,
     TripRecordingPhase.finished,
     TripRecordingPhase.idle,
   },
   TripRecordingPhase.finished: {
+    TripRecordingPhase.pausedDueToDrop,
+    TripRecordingPhase.degradedGpsOnly,
     TripRecordingPhase.idle,
     TripRecordingPhase.connecting,
     TripRecordingPhase.recording,

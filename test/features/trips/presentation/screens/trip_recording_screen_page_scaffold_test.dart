@@ -264,10 +264,10 @@ void main() {
         tester.view.physicalSize = const Size(384, 824);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
-        await pumpApp(tester, MediaQuery(
-          data: const MediaQueryData(size: Size(384, 824),
+        await pumpApp(tester, const MediaQuery(
+          data: MediaQueryData(size: Size(384, 824),
             textScaler: TextScaler.linear(2)),
-          child: const TrajetsRecordFab(),
+          child: TrajetsRecordFab(),
         ), locale: const Locale('fr'), settle: false, overrides: [
           tripRecordingProvider.overrideWith(() => _FakeTripRecording(
             TripRecordingState(phase: phase),

@@ -94,6 +94,44 @@ void main() {
         reason: 'nothing is handed back: both trips are in history');
   });
 
+  test('missing history repository keeps ordinary stop samples across reset and new trip', () async {
+    final container = ProviderContainer(overrides: [
+      ...driver.overrides,
+      tripHistoryRepositoryProvider.overrideWithValue(null),
+    ]);
+    addTearDown(container.dispose);
+    final notifier = await RecordingSessionDriver.startObd2(container);
+    RecordingSessionDriver.captureObd2Samples(notifier, 5);
+    final id = notifier.debugController!.sessionId;
+    final stopped = await notifier.stop();
+    expect(stopped.saveFailed, isTrue);
+    notifier.reset();
+    final kept = PendingTripSaves.resolve()!.loadAll().single;
+    expect(kept.id, id);
+    expect(kept.samples, hasLength(5));
+    await RecordingSessionDriver.startObd2(container);
+    expect(notifier.debugController!.sessionId, isNot(id));
+    await notifier.stop();
+    expect(PendingTripSaves.resolve()!.loadAll().any((e) => e.id == id), isTrue);
+  });
+
+  test('failed ordinary stop with no pending store cannot reset or start anew', () async {
+    final container = ProviderContainer(overrides: [
+      ...driver.overrides,
+      tripHistoryRepositoryProvider.overrideWithValue(null),
+    ]);
+    addTearDown(container.dispose);
+    final notifier = await RecordingSessionDriver.startObd2(container);
+    RecordingSessionDriver.captureObd2Samples(notifier, 5);
+    await RecordingDisk.settle();
+    await disk.activeBox.close();
+    final stopped = await notifier.stop();
+    expect(stopped.saveFailed, isTrue);
+    notifier.reset();
+    expect(container.read(tripRecordingProvider).phase, TripRecordingPhase.pausedDueToDrop);
+    expect(await notifier.startGpsOnly(), StartTripOutcome.alreadyActive);
+  });
+
   test('retryPendingTripSaves retires the WAL row of the trip it saves, and '
       'leaves a different trip alone', () async {
     final pending = PendingTripSaves.resolve()!;

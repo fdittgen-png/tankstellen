@@ -32,6 +32,13 @@ void main() {
         'ATL0': 'OK>',
         'ATH0': 'OK>',
         'ATSP0': 'OK>',
+        '0100': '41 00 FF FF FF FF>',
+        '0120': '41 20 FF FF FF FF>',
+        '0140': '41 40 FF FF FF FF>',
+        '0160': '41 60 FF FF FF FF>',
+        '0180': '41 80 FF FF FF FF>',
+        '01A0': '41 A0 FF FF FF FF>',
+        '01C0': '41 C0 FF FF FF FE>',
       });
       final service = Obd2Service(transport);
       unawaited(service.connect());

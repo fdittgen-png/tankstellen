@@ -98,6 +98,8 @@ void main() {
     mgr.onEngineRunning(linkAlive: true);
 
     expect(host.degradedGpsOnly, isFalse);
+    expect(pausedRepo.loadAll(), hasLength(1));
+    mgr.onEngineData();
     expect(mgr.dropReason, isNull);
     expect(host.resumeSchedulerCalls, 1);
     expect(host.startSchedulerCalls, 1,

@@ -11,33 +11,8 @@ part of 'trip_recording_controller.dart';
 /// the #3575 quiet-window protocol recovery, the #797/#1904 retrying
 /// transport wrapper, and the silent-failure parse observer.
 mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
-  /// Swap the recording loop onto a freshly-reconnected [Obd2Service]
-  /// (#2524).
-  ///
-  /// An in-trip auto-reconnect ([ReconnectConnector]) builds a BRAND-NEW
-  /// service + transport for the recovered link. [_runTransport] and
-  /// [refreshOdometer] dereference [_service] at call time, so until this
-  /// runs the scheduler keeps polling the DEAD old transport — every read
-  /// times out and the rest of the drive records nothing. Pointing
-  /// [_service] at the live service fixes that for every subsequent poll.
-  ///
-  /// The OLD service is torn down ([Obd2Service.disconnect]) so its
-  /// channel closes and any command stranded in its transport's `_pending`
-  /// is failed cleanly via the transport's `_failPending` — otherwise the
-  /// abandoned half-dead instance leaks its subscription and a stranded
-  /// pending could later trip the concurrent-sendCommand guard. A no-op
-  /// when [service] is already the current one (idempotent / defensive).
-  /// Best-effort: a disconnect failure on the already-dead old link must
-  /// never derail the just-recovered recording, so it is swallowed to a
-  /// breadcrumb.
-  /// #3625 — until this instant, transport errors and null parses do
-  /// NOT count toward a drop. A freshly adopted reconnect session on a
-  /// K-line car (ISO 9141, 10.4 kbaud) performs its slow bus init on
-  /// the FIRST poll; without the grace the drop detector declared a
-  /// silent failure before the #3575 quiet-window protocol recovery
-  /// could run, tearing the session down and producing the field flap:
-  /// dial(≈4.7 s) → adopt → first-poll fail → drop → redial, forever —
-  /// a whole trip recorded with zero engine data.
+  /// #3625 — hold drop detectors while a freshly adopted K-line link
+  /// establishes its vehicle protocol. The service swap is in lifecycle.dart.
   DateTime? _reconnectGraceUntil;
 
   // ---------------------------------------------------------------------------
@@ -89,19 +64,27 @@ mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
   /// car whose engine starts mid-trip recovers within a minute instead
   /// of erring for the whole drive (field log 2026-07-13, 21 min of
   /// 100% err at 0% completeness).
-  bool _protocolWorkInFlight = false;
+  Future<void>? _quietWork;
+  bool get _protocolWorkInFlight => _quietWork != null;
   DateTime? _lastProtocolRecoveryAt;
   static const Duration _protocolRecoveryInterval = Duration(seconds: 45);
 
   Future<void> _recoverVehicleProtocol() async {
-    if (_protocolWorkInFlight) return;
+    if (_protocolWorkInFlight || _run.stopped || _run.isPaused) return;
     final now = _now();
     if (!intervalElapsed(
         _lastProtocolRecoveryAt, now, _protocolRecoveryInterval)) {
       return;
     }
     _lastProtocolRecoveryAt = now;
+    final service = _service;
+    final generation = _serviceGeneration;
     await _runProtocolWork('no-protocol episode (#3575)');
+    if (!_run.stopped && !_run.isPaused && !_run.degradedGpsOnly &&
+        generation == _serviceGeneration && identical(service, _service) &&
+        service.busProbe != Obd2BusProbeResult.answered) {
+      _onSilentFailure();
+    }
   }
 
   /// #3783 — protocol-establishment gate: with a WARM supported-PID
@@ -111,57 +94,86 @@ mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
   /// cadence interrupted it (#3577 livelock), and every fresh dial died
   /// the same way. Runs the quiet-window recovery ONCE before polling
   /// whenever the bus is not yet confirmed answering. Single-flight,
-  /// deliberately NOT throttled (unlike the episode path — a rebind must
-  /// never inherit the 45 s cooldown of an earlier aborted recovery).
-  Future<void> _ensureVehicleProtocol({required String where}) async {
-    if (_protocolWorkInFlight) return;
-    if (_service.busProbe == Obd2BusProbeResult.answered) return;
-    await _runProtocolWork('protocol establishment ($where)');
+  /// not throttled: a rebind must not inherit an older cooldown.
+  Future<bool> _ensureVehicleProtocol({required String where}) async {
+    final service = _service;
+    final generation = _serviceGeneration;
+    // Join the current quiet window, never start protocol traffic in parallel
+    // or inherit its verdict when the owner has replaced the service.
+    final pending = _quietWork;
+    if (pending != null) await pending;
+    if (_run.stopped || generation != _serviceGeneration ||
+        !identical(service, _service) || !service.isConnected) {
+      return false;
+    }
+    if (service.busProbe != Obd2BusProbeResult.answered) {
+      await _runProtocolWork('protocol establishment ($where)');
+    }
+    return !_run.stopped && generation == _serviceGeneration &&
+        identical(service, _service) && service.isConnected && service.busProbe == Obd2BusProbeResult.answered;
   }
 
   /// Shared body of the two protocol-work entry points: pause polling so
   /// the `0100` search gets an uninterrupted window, HOLD the drop
   /// detectors + the staleness fence for exactly the duration of the
-  /// work via [_protocolWorkInFlight] (#3783 — the fence used to fire
-  /// mid-search and tear down the recovering link), run the recovery,
-  /// then re-anchor the fence so polling gets a full fresh staleness
-  /// window from the true start of the cadence.
-  Future<void> _runProtocolWork(String label) => _quietWindow(() async {
-    _sessionJournal.add(RecordingSessionEventKind.protocolEstablish,
-        detail: label);
-      final recovered = await _service.recoverVehicleProtocol();
+  /// work, then re-anchor the fence for the new cadence.
+  Future<void> _runProtocolWork(String label) {
+    final service = _service;
+    final generation = _serviceGeneration;
+    return _quietWindow(() async {
+      if (_run.stopped || generation != _serviceGeneration ||
+          !identical(service, _service)) {
+        return;
+      }
+      _sessionJournal.add(RecordingSessionEventKind.protocolEstablish,
+          detail: label);
+      final recovered = await service.recoverVehicleProtocol();
+      if (_run.stopped || generation != _serviceGeneration ||
+          !identical(service, _service)) {
+        return;
+      }
       _sessionJournal.add(RecordingSessionEventKind.protocolVerdict,
           detail: recovered ? 'answered' : 'silent');
       BreadcrumbCollector.add(
         'OBD2 recording: $label',
         detail: recovered
             ? 'bus answered — polling runs with a live protocol'
-            : 'bus still silent — polling starts anyway '
-                '(episode recovery re-signals while it persists)',
+            : 'bus still silent — recovery remains unverified',
       );
-  });
+    });
+  }
 
   /// #4550 — the quiet window shared by protocol work and the
   /// full-diagnostic snapshot (`ATH1` … `ATH0` must not interleave a poll).
-  Future<void> _quietWindow(Future<void> Function() body) async {
-    _protocolWorkInFlight = true;
+  Future<void> _quietWindow(Future<void> Function() body) {
+    final pending = _quietWork;
+    if (pending != null) return pending;
     final scheduler = _scheduler;
+    final service = _service;
+    final generation = _serviceGeneration;
     scheduler?.pause();
-    try {
-      await body();
-    } finally {
-      _protocolWorkInFlight = false;
+    // Mark ownership before body starts; a second recovery joins this work.
+    final work = Future<void>.microtask(body).whenComplete(() {
+      _quietWork = null;
+      if (_run.stopped || _run.isPaused || generation != _serviceGeneration ||
+          !identical(service, _service) || !identical(scheduler, _scheduler)) {
+        return;
+      }
       _engineFence.onFreshParse(_now());
-      scheduler?.resume();
-    }
+      // Never reopen dispatch for an abandoned lifecycle.
+      if (scheduler?.isRunning ?? false) scheduler?.resume();
+    });
+    _quietWork = work;
+    return work;
   }
 
   /// #4550 — the start/stop snapshot on a live link; no-op when off.
   Future<void> _fullDiagSnapshot(String phase) async {
     final diag = _fullDiag;
     if (diag == null || diag.liveOnly || !_service.isConnected || _protocolWorkInFlight) return;
+    final service = _service;
     await _quietWindow(
-        () => diag.snapshot(phase, _service.sendCommand, now: _now));
+        () => diag.snapshot(phase, service.sendCommand, now: _now));
   }
 
   /// The trip tiers plus, when opted in, the #4549 health plan.
@@ -170,25 +182,46 @@ mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
     _fullDiag?.subscribe(s, advertised: _service.isPidKnownSupported);
   }
 
-  /// #3783 — every scheduler (re)start after a rebind funnels here: start
-  /// polling, and when the bus is not yet confirmed answering kick the
-  /// establishment (which gates dispatch itself within one tick). The
-  /// sub-tick window before the gate closes can emit at most one command,
-  /// which the half-duplex queue serializes AHEAD of the quiet window —
-  /// it cannot interrupt a search that has not started yet.
+  /// Before a resumed polling cadence, prove the protocol on this exact
+  /// service. The timer is stopped while the gate is pending; a stale
+  /// completion after stop/rebind cannot restart it.
   void _startSchedulerWithProtocolGate(String where) {
-    final s = _scheduler;
-    if (s == null) return;
-    s.start();
-    // #3858 — a recording that began with the engine off deferred its
-    // identity reads to this moment; a normal start already did them.
-    if (!_identity.done) {
-      unawaited(_ensureVehicleProtocol(where: where).then((_) =>
-          _readTripIdentity()));
+    final scheduler = _scheduler;
+    if (scheduler == null || _run.stopped || _run.isPaused) return;
+    final service = _service;
+    if (!_protocolWorkInFlight && _identity.done && service.isConnected &&
+        service.busProbe == Obd2BusProbeResult.answered) {
+      scheduler.resume();
+      scheduler.start();
       return;
     }
-    if (_service.busProbe == Obd2BusProbeResult.answered) return;
-    unawaited(_ensureVehicleProtocol(where: where));
+    scheduler.pause();
+    scheduler.stop();
+    unawaited(_finishSchedulerGate(scheduler, service, _serviceGeneration, where));
+  }
+
+  Future<void> _finishSchedulerGate(
+    PidScheduler scheduler, Obd2Service service, int generation, String where,
+  ) async {
+    final answered = await _ensureVehicleProtocol(where: where);
+    if (_run.stopped || _run.isPaused || generation != _serviceGeneration ||
+        !identical(service, _service) || !identical(scheduler, _scheduler)) {
+      return;
+    }
+    if (!answered) {
+      // The drop manager already owns verification/backoff while on GPS.
+      // Outside degradation, route a failed gate back to that same owner.
+      if (!_run.degradedGpsOnly) _onSilentFailure();
+      return;
+    }
+    if (!_identity.done) await _readTripIdentity();
+    if (_run.stopped || _run.isPaused || generation != _serviceGeneration ||
+        !identical(service, _service) || !identical(scheduler, _scheduler) ||
+        !service.isConnected) {
+      return;
+    }
+    scheduler.resume();
+    scheduler.start();
   }
 
   /// Wrap [Obd2Service.sendCommand] with drop-detection bookkeeping
@@ -202,8 +235,12 @@ mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
   /// branch in play, but we *also* short-circuit by stopping the
   /// scheduler the moment we cross the threshold.
   Future<String> _runTransport(String command) async {
+    final service = _service;
+    final generation = _serviceGeneration;
+    _checkTransportCurrent(service, generation);
     try {
-      final response = await _sendOrShortCircuit(command);
+      final response = await _sendOrShortCircuit(service, command);
+      _checkTransportCurrent(service, generation);
       // A clean read is the only signal strong enough to clear the
       // error window; ELM327 NO DATA responses come back via the
       // response string, not an exception.
@@ -216,14 +253,19 @@ mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
       // pause absorbs that common transient case so it never reaches
       // the drop detector. Only a failure that survives the retry is
       // a real drop signal.
+      _checkTransportCurrent(service, generation);
       await Future<void>.delayed(_transportRetryDelay);
       try {
-        final response = await _sendOrShortCircuit(command);
+        _checkTransportCurrent(service, generation);
+        final response = await _sendOrShortCircuit(service, command);
+        _checkTransportCurrent(service, generation);
         _dropDetector.registerSuccess();
         return response;
       // #3164 — kept: `rethrow` preserves the original stack.
       } catch (e, st) { // ignore: unused_catch_stack
-        _registerTransportError(e);
+        if (!_run.stopped && !_run.isPaused && generation == _serviceGeneration && identical(service, _service)) {
+          _registerTransportError(e);
+        }
         rethrow;
       }
     }
@@ -238,13 +280,20 @@ mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
   /// through [_runTransport]'s existing retry → [_registerTransportError]
   /// path unchanged, so the drop threshold + timing behaviour is identical to
   /// a real dead-link `sendCommand` throw — it just never spins the radio.
-  Future<String> _sendOrShortCircuit(String command) {
-    if (!_service.isConnected) {
+  void _checkTransportCurrent(Obd2Service service, int generation) {
+    if (_run.stopped || _run.isPaused || generation != _serviceGeneration ||
+        !identical(service, _service)) {
+      throw const Obd2DisconnectedException('Recording session changed');
+    }
+  }
+
+  Future<String> _sendOrShortCircuit(Obd2Service service, String command) {
+    if (!service.isConnected) {
       throw const Obd2DisconnectedException(
         'TripRecordingController: transport not connected — link is recovering',
       );
     }
-    return _service.sendCommand(command);
+    return service.sendCommand(command);
   }
 
   /// #1904 — pause before the single transport retry, giving the
@@ -289,7 +338,9 @@ mixin _TripRecordingTransportGuard on _TripRecordingSessionState {
   /// [TripDropReason.silentFailure] reason so the UI can surface a
   /// different message.
   void _observeHighPriorityParse(Object? parsedValue) {
+    if (_run.stopped || _run.isPaused) return;
     if (parsedValue != null) {
+      _awaitingFreshEngineData = false;
       // ANY parse clears the window ("ECU is dead", not "PID unsupported"),
       // anchors the #3602 fence and completes a pending #4196 recovery.
       _engineFence.onFreshParse(_now());

@@ -165,7 +165,7 @@ void main() {
         expect(tester.widget<IconButton>(find.byKey(Key(key))).onPressed, isNull);
       }
       await openKebab(tester);
-      final reset = tester.widget<PopupMenuItem>(
+      final reset = tester.widget<PopupMenuItem<Object?>>(
         find.byKey(const Key('tripResetConnectionButton')),
       );
       expect(reset.enabled, isFalse);

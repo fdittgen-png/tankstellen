@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../../../../core/theme/app_text.dart';
 import '../../../../../l10n/app_localizations.dart';
 import 'auto_pin_toggle.dart';
 
@@ -30,7 +31,7 @@ class RecordingPinHelpSheet extends StatelessWidget {
                 Expanded(
                   child: Text(
                     l.tripRecordingPinHelpTitle,
-                    style: Theme.of(context).textTheme.titleLarge,
+                    style: AppText.title(context),
                   ),
                 ),
               ],

@@ -10,6 +10,7 @@ import 'package:tankstellen/features/trips/providers/trip_recording_provider.dar
 import 'package:tankstellen/features/trips/providers/pending_trip_save_retry_provider.dart';
 
 import '../../../../helpers/pump_app.dart';
+import '../../../../helpers/silence_error_logger.dart';
 
 /// Fake notifier lets tests flip the phase imperatively while
 /// counting how often the banner's Resume / End actions wire through
@@ -64,6 +65,7 @@ class _Host extends StatelessWidget {
 }
 
 void main() {
+  silenceErrorLoggerSpool();
   group('Obd2PauseBanner (#797 phase 2)', () {
     testWidgets('not visible when phase is recording', (tester) async {
       final fake = _FakeTripRecording(

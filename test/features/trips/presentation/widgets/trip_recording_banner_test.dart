@@ -22,6 +22,7 @@ import 'package:tankstellen/core/domain/fuel_type.dart';
 import 'package:tankstellen/core/domain/station.dart';
 
 import '../../../../helpers/pump_app.dart';
+import '../../../../helpers/silence_error_logger.dart';
 
 /// Fake notifier lets tests pin the banner to an exact state without
 /// spinning up an Obd2Service + controller + streams.
@@ -82,6 +83,7 @@ TripRecordingState _activeState({
 }
 
 void main() {
+  silenceErrorLoggerSpool();
   group('TripRecordingBanner a11y (#767)', () {
     testWidgets('idle state: no banner rendered — Semantics empty',
         (tester) async {
@@ -152,9 +154,9 @@ void main() {
     await pumpApp(
       tester,
       MediaQuery(
-        data: MediaQueryData(
-          size: const Size(384, 824),
-          padding: const EdgeInsets.only(top: 28),
+        data: const MediaQueryData(
+          size: Size(384, 824),
+          padding: EdgeInsets.only(top: 28),
           textScaler: TextScaler.linear(2),
         ),
         child: TripRecordingBanner(

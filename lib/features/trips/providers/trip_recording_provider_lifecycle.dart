@@ -25,8 +25,12 @@ mixin _TripRecordingLifecycle
   ///
   /// No-op when a trip is already active or another start is in
   /// progress — the caller falls through to its already-active branch.
-  void enterConnecting({String? vehicleId}) {
-    if (state.isActive || _startInProgress || state.isConnecting) return;
+  int? enterConnecting({String? vehicleId}) {
+    if (state.isActive || _startInProgress || _stopInFlight != null ||
+        state.isConnecting) {
+      return null;
+    }
+    final generation = ++_connectGeneration;
     _lastTrip.begin(
       vehicleId: vehicleId ?? _tryReadActiveVehicle()?.id,
       startedAt: DateTime.now(),
@@ -35,6 +39,20 @@ mixin _TripRecordingLifecycle
       phase: TripRecordingPhase.connecting,
       connectStage: TripStartStage.connectingAdapter,
     ), 'enterConnecting');
+    return generation;
+  }
+
+  bool ownsConnectGeneration(int generation) => generation == _connectGeneration;
+
+  bool isCurrentConnectAttempt(int generation) =>
+      generation == _connectGeneration && state.isConnecting;
+
+  void setConnectAttemptStage(TripStartStage stage, int generation) {
+    if (isCurrentConnectAttempt(generation)) setConnectStage(stage);
+  }
+
+  void cancelConnectAttempt(int generation) {
+    if (isCurrentConnectAttempt(generation)) cancelConnecting();
   }
 
   /// #2274 concern 2 — advance the inline connect progress shown on the
@@ -61,7 +79,9 @@ mixin _TripRecordingLifecycle
   /// trip has gone active.
   void cancelConnecting() {
     if (state.phase != TripRecordingPhase.connecting) return;
+    ++_connectGeneration; // invalidates all older coordinator completions
     _publish(const TripRecordingState(), 'cancelConnecting');
+    if (_startInProgress && _pipelineSlot.pipeline != null) unawaited(stop());
   }
 
   void pause() {
@@ -91,8 +111,9 @@ mixin _TripRecordingLifecycle
           state.phase != TripRecordingPhase.pausedDueToDrop) {
         return;
       }
+      // The pipeline publishes the controller's actual state, including a
+      // still-paused or GPS-degraded recording after a failed recovery.
       obd2.resume();
-      _publish(state.copyWith(phase: TripRecordingPhase.recording), 'resume');
       return;
     }
     // #1347 — cold-start recovery left us with a snapshot but no
@@ -104,7 +125,7 @@ mixin _TripRecordingLifecycle
     // snapshot into trip history so the partial drive is preserved.
     if (_activeSnapshot != null &&
         state.phase == TripRecordingPhase.pausedDueToDrop) {
-      unawaited(_finalizeRecoveredSnapshot());
+      unawaited(stop());
     }
   }
 
@@ -119,19 +140,37 @@ mixin _TripRecordingLifecycle
   /// [AutoTripCoordinator] calls [stopAndSaveAutomatic] (the typed
   /// wrapper below) so the launcher-icon badge increments only when
   /// the coordinator was the one that decided to save.
-  Future<StoppedTripResult> stop({bool automatic = false}) async {
+  Future<StoppedTripResult>? _stopInFlight;
+
+  Future<StoppedTripResult> stop({bool automatic = false}) =>
+      _stopInFlight ??= _stopOnce(automatic: automatic).whenComplete(() {
+        _stopInFlight = null;
+      });
+
+  Future<StoppedTripResult> _stopOnce({required bool automatic}) async {
     // #2190 / #2227 — both modes run a [RecordingPipeline] now (OBD2 and
     // GPS-only). Delegate the full teardown — the OBD2 pipeline owns the
     // controller / service / subscriptions and drives the WAL clear
     // through the host; the GPS-only pipeline owns its Geolocator stream.
     final pipeline = _pipelineSlot.pipeline;
     if (pipeline != null) {
+      final autoFinalised = _obd2?.controller?.autoFinalisation != null;
       final result = await pipeline.stop(automatic: automatic);
       // Released only AFTER the teardown: the persist path inside `stop()`
       // reaches the live controller through the slot to read the captured
       // sample buffer, and an empty slot saves a trip with no samples.
       _pipelineSlot.release();
       _recordEndOdometer(result); // #3877
+      if (result.saveFailed && (autoFinalised || _retryOnlySnapshot) && _activeSnapshot != null) {
+        _retryOnlySnapshot = true;
+        final id = _activeSnapshot!.id;
+        final recovered = await _resolveActiveRepo()?.loadSnapshotWithSamples();
+        if (recovered != null && recovered.id == id) {
+          restoreFromSnapshot(recovered);
+        } else {
+          restoreFromSnapshot(_activeSnapshot!);
+        }
+      }
       return result;
     }
     // #1347 — cold-start recovery left us with a snapshot on disk but no
@@ -187,6 +226,7 @@ mixin _TripRecordingLifecycle
   /// subsequent fill-up save path can still resolve the link-window
   /// (#888) after the user lands back on the fill-up screen.
   void reset() {
+    if (_stopInFlight != null || _retryOnlySnapshot) return; // never discard a failed save
     // #1303 — discarding a trip (a running one, or one handed back after a
     // process death) drops its WAL row, or the next launch hands it back.
     // #4328 — a STOPPED trip's rows are its save's: gone once the write

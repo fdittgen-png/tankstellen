@@ -54,7 +54,7 @@ mixin _TripRecordingEventHandlers on ConsumerState<TripRecordingScreen> {
     final current = ref.read(tripRecordingProvider);
     if (current.isConnecting) {
       ref.read(tripRecordingProvider.notifier).cancelConnecting();
-      leaveRecordingRoute(context);
+      leaveRecordingRoute<TripSaveResult?>(context);
       return;
     }
     if (!current.isActive) return;
@@ -114,13 +114,13 @@ mixin _TripRecordingEventHandlers on ConsumerState<TripRecordingScreen> {
       // No captured trip exists yet: backing out is Cancel, not a
       // hidden live session that can start later behind the user's back.
       ref.read(tripRecordingProvider.notifier).cancelConnecting();
-      leaveRecordingRoute(context);
+      leaveRecordingRoute<TripSaveResult?>(context);
       return;
     }
     if (current.isActive) {
       await showRecordingResumeHint(context, ref);
     }
-    if (mounted) leaveRecordingRoute(context);
+    if (mounted) leaveRecordingRoute<TripSaveResult?>(context);
   }
 
   /// #1423 phase 5 — fire the broken-MAP snackbar exactly once per
