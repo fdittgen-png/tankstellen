@@ -135,7 +135,9 @@ class _TrajetsRecordFabState extends ConsumerState<TrajetsRecordFab> {
           // A late pre-warm miss must never open a modal on a route the
           // user already left, or for a cancelled/replaced generation.
           if (!mounted || !recordingRoute.isCurrent ||
-              !notifier.isCurrentConnectAttempt(generation)) return null;
+              !notifier.isCurrentConnectAttempt(generation)) {
+            return null;
+          }
           // #1188 — silent `connectByMac` fast path for a paired adapter;
           // the picker opens the modal sheet only when that fails. Plumbing
           // both the MAC + display name lets it surface a concrete fallback
