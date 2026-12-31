@@ -1197,8 +1197,25 @@ void main() {
       expect(notify, isNot(contains('gh run view "')),
           reason: 'it refuses logs while the run is in progress');
       expect(notify, contains(r'actions/jobs/$JOB_ID/logs'));
+      expect(
+        notify,
+        isNot(contains(r'gh api "repos/$GITHUB_REPOSITORY/actions/jobs/')),
+        reason: 'gh refuses bodies with escape sequences, so every nightly '
+            'excerpt stayed empty',
+      );
       expect(notify, contains('gh issue comment'));
       expect(notify, contains('gh issue close'));
+    });
+
+    test('the GitHub release needs Android but not iOS', () {
+      final release = _jobBody(read('daily-github-release.yml'), 'release');
+      expect(release, contains('!cancelled()'));
+      expect(release, contains("needs.build-android.result == 'success'"));
+      final download = release.substring(
+        release.indexOf('Download iOS artifacts'),
+        release.indexOf('Compose release notes'),
+      );
+      expect(download, contains("if: needs.build-ios.result == 'success'"));
     });
 
     test('any leg result other than success counts as failed (#4655)', () {

@@ -212,12 +212,18 @@ jobs:
           # always is here, so every report used to say "no log excerpt"
           # (#4655). The per-job log endpoint serves finished jobs. Error
           # lines only: the log tail is cleanup noise and hid the reason.
+          # curl, not `gh api`: current gh versions refuse to print a body
+          # with terminal escape sequences, which every build log contains.
           if [ "$FAILED" -gt 0 ]; then
             : > failed-excerpt.txt
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
               --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != null) | "\(.id) \(.name)"' > failed-jobs.txt || true
             while read -r JOB_ID JOB_NAME; do
-              gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$JOB_ID/logs" > job.log 2>/dev/null || continue
+              curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o job.log \
+                "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$JOB_ID/logs" || {
+                echo "::warning::no log for $JOB_NAME"
+                continue
+              }
               echo "== $JOB_NAME" >> failed-excerpt.txt
               { grep -vF '[36;1m' job.log \
                 | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*m//g' \
