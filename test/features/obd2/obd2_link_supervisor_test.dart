@@ -400,6 +400,27 @@ void main() {
       });
     });
 
+    test('repeated reset joins one attempt; newer disconnect wins', () {
+      fakeAsync((async) {
+        final wedged = Obd2Service(_NeverAnsweringTransport());
+        dialer.enqueue(wedged);
+        dialer.enqueue(_liveService());
+        final sup = build();
+        unawaited(sup.connect());
+        async.flushMicrotasks();
+        final first = sup.resetLink();
+        final second = sup.resetLink();
+        expect(identical(first, second), isTrue);
+        unawaited(sup.disconnect());
+        async.elapse(const Duration(seconds: 5));
+        async.flushMicrotasks();
+        expect(sup.state.value, Obd2LinkState.userDisconnected);
+        expect(sup.service, isNull);
+        unawaited(sup.dispose());
+        async.flushMicrotasks();
+      });
+    });
+
     test('a WEDGED adapter that never answers ATZ cannot stall the reset '
         '— the 4 s bound fires and the redial still runs', () {
       fakeAsync((async) {

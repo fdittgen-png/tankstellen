@@ -84,7 +84,7 @@ class _DroppedSessionHostAdapter implements DroppedSessionHost {
   void emitState() => _c._emitState();
 
   @override
-  void resumeFromReconnect() => _c.resume();
+  void resumeFromReconnect() => _c.resume(reattached: true);
 
   @override
   TripSummary buildInProgressSummary() => _c._recorder.buildSummary();

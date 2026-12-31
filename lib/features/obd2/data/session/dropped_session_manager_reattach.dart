@@ -11,10 +11,16 @@ extension DroppedSessionReattach on DroppedSessionManager {
   /// pinned adapter MAC AND a scanner factory are wired. No-op
   /// otherwise — the grace timer remains the sole recovery path then.
   void _startReconnectScanner() {
+    if (_host.stopped || _reconnectScanner != null) return;
     final mac = _pinnedAdapterMac;
     final factory = _reconnectScannerFactory;
     if (mac == null || factory == null) return;
-    final scanner = factory(mac, onScannerReconnect);
+    final generation = ++_scannerGeneration;
+    final scanner = factory(mac, () {
+      if (generation != _scannerGeneration || _host.stopped) return;
+      ++_scannerGeneration; // a scanner may deliver its terminal event only once
+      onScannerReconnect();
+    });
     if (scanner == null) return;
     // #2767 — re-emit on the active→passive switch so the UI can swap to the
     // calmer "passive-waiting" copy. Wired here (not via the factory
@@ -67,6 +73,7 @@ extension DroppedSessionReattach on DroppedSessionManager {
   /// Tear down the in-flight reconnect scanner. Best-effort; safe to
   /// call when none is running.
   Future<void> stopReconnectScanner() async {
+    ++_scannerGeneration;
     final scanner = _reconnectScanner;
     if (scanner == null) return;
     _reconnectScanner = null;
@@ -77,6 +84,22 @@ extension DroppedSessionReattach on DroppedSessionManager {
             'where': 'DroppedSessionManager stop reconnect scanner'
           });
     }
+  }
+
+  /// Manual resume after a drop does not create an OBD connection. A fresh
+  /// GPS fix permits continued GPS recording; otherwise stay visibly paused
+  /// with the original grace snapshot and the one recovery watcher intact.
+  void resumeWithGpsOrWait() {
+    if (_host.stopped || !_host.pausedDueToDrop) return;
+    if (!_host.gpsAlive) {
+      _startReconnectScanner();
+      _host.emitState();
+      return;
+    }
+    final reason = _dropReason ?? TripDropReason.transportError;
+    cancelGrace();
+    _host.pausedDueToDrop = false;
+    _enterDegradedGpsOnly(reason);
   }
 
   /// #3915 — the trip's adoption policy, for the controller's test seam.

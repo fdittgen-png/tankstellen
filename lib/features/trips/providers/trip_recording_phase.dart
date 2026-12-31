@@ -106,9 +106,11 @@ const Map<TripRecordingPhase, Set<TripRecordingPhase>>
     TripRecordingPhase.connecting,
     TripRecordingPhase.recording,
     TripRecordingPhase.pausedDueToDrop,
+    TripRecordingPhase.degradedGpsOnly,
   },
   TripRecordingPhase.connecting: {
     TripRecordingPhase.recording,
+    TripRecordingPhase.degradedGpsOnly,
     TripRecordingPhase.idle,
   },
   TripRecordingPhase.recording: {
@@ -120,11 +122,13 @@ const Map<TripRecordingPhase, Set<TripRecordingPhase>>
   },
   TripRecordingPhase.paused: {
     TripRecordingPhase.recording,
+    TripRecordingPhase.degradedGpsOnly,
     TripRecordingPhase.pausedDueToDrop,
     TripRecordingPhase.saving,
   },
   TripRecordingPhase.pausedDueToDrop: {
     TripRecordingPhase.recording,
+    TripRecordingPhase.degradedGpsOnly,
     TripRecordingPhase.saving,
     TripRecordingPhase.finished,
     TripRecordingPhase.idle,

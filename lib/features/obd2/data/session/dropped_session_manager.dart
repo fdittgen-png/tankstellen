@@ -100,6 +100,7 @@ class DroppedSessionManager {
   Timer? _graceTimer;
   Timer? _silentReconnectTimer;
   Obd2ReattachSource? _reconnectScanner;
+  int _scannerGeneration = 0;
 
   /// #1904 — true between a transport drop and either a silent
   /// reconnect or the escalation to the visible drop.
@@ -170,6 +171,7 @@ class DroppedSessionManager {
   void handleDrop({
     TripDropReason reason = TripDropReason.transportError,
   }) {
+    if (_host.stopped) return;
     final degraded = _host.degradedGpsOnly; // #3776 — already handled
     if (_host.pausedDueToDrop || _silentlyReconnecting || degraded) return;
     // #3859 — the engine was switched off with GPS alive: not a drop to
@@ -256,6 +258,7 @@ class DroppedSessionManager {
   /// Reaction when the reconnect scanner finds the adapter again. The
   /// scanner self-stops before firing this callback.
   void onScannerReconnect() {
+    if (_host.stopped) return;
     _reconnectScanner = null;
     if (_host.degradedGpsOnly) {
       // #2565 — OBD2 re-attached while recording GPS-only. #4196 — the
@@ -326,11 +329,13 @@ class DroppedSessionManager {
   /// into trip-history + deletes the paused row (#2565 — persistence in the
   /// resolver), then stops the host.
   Future<void> _onGraceWindowElapsed() async {
-    if (!_host.pausedDueToDrop) return;
+    if (!_host.pausedDueToDrop || _host.stopped) return;
+    // Claim terminal ownership before any await. A concurrent user Stop
+    // must not persist a second copy of this same drive.
+    _host.finalise();
     await stopReconnectScanner();
     _note(RecordingSessionEventKind.ended, 'graceWindowExpiry'); // #3795
     await _repos.finaliseToHistory(_host, dropReason: _dropReason?.name);
-    _host.finalise(); // #4068 — one terminal transition, shared
     _graceTimer = null;
     _host.emitState();
   }

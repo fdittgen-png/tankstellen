@@ -152,7 +152,7 @@ class TripRecording extends _$TripRecording
   }) async {
     // C1 (#4162) — a hands-free start never takes over a manual start
     // whose adapter is still connecting: the user already asked for it.
-    if (state.isActive || _startInProgress ||
+    if (state.isActive || _startInProgress || _stopInFlight != null ||
         (automatic && state.isConnecting)) {
       return StartTripOutcome.alreadyActive;
     }
@@ -196,7 +196,7 @@ class TripRecording extends _$TripRecording
     // UI start firing together) is rejected instead of orphaning a
     // second controller. Cleared in a `finally` so a throwing start
     // never locks recording out permanently.
-    if (state.isActive || _startInProgress) return;
+    if (state.isActive || _startInProgress || _stopInFlight != null) return;
     _startInProgress = true;
     if (!automatic) {
       // #3313 — manual (foreground) start: prompt once, FGS-gated. Auto
@@ -269,7 +269,7 @@ class TripRecording extends _$TripRecording
   ///  - [StartTripOutcome.alreadyActive] when a trip is already
   ///    running (OBD2 or GPS-only).
   Future<StartTripOutcome> startGpsOnly() async {
-    if (state.isActive || _startInProgress) {
+    if (state.isActive || _startInProgress || _stopInFlight != null) {
       return StartTripOutcome.alreadyActive;
     }
     _startInProgress = true;

@@ -57,8 +57,19 @@ mixin _TripRecordingLifecycle
 
   /// Resume a paused recording. Works from both user-pause and
   /// drop-pause states. Idempotent; no-op if not paused.
-  void resume() {
-    if (!_run.isPaused) return;
+  void resume({bool reattached = false}) {
+    if (!_run.isPaused || _run.stopped) return;
+    // A user tap is not evidence that the dead adapter has recovered.
+    // Keep the scanner and crash-recovery snapshot until a live link (or
+    // a fresh GPS fix) makes resuming possible.
+    if (_run.pausedDueToDrop && !reattached && !_service.isConnected) {
+      _droppedSession.resumeWithGpsOrWait();
+      if (!_run.pausedDueToDrop) {
+        _run.clearUserPause();
+        _emitState();
+      }
+      return;
+    }
     _fullDiag?.mark('resume', {'afterDrop': _run.pausedDueToDrop});
     if (_run.pausedDueToDrop) {
       // Cancel the grace timer + clear the drop-reaction reason.
@@ -258,13 +269,19 @@ mixin _TripRecordingLifecycle
   /// (or if it ended without any site attributing a cause).
   TripTermination? get termination => _termination;
 
-  Future<TripSummary> stop({List<TripSample>? allSamples}) async {
+  Future<TripSummary>? _stopInFlight;
+
+  Future<TripSummary> stop({List<TripSample>? allSamples}) =>
+      _stopInFlight ??= _stopOnce(allSamples: allSamples);
+
+  Future<TripSummary> _stopOnce({List<TripSample>? allSamples}) async {
     _allSamplesForFinalise = allSamples;
     // #1925 — finalise the opt-in OBD2 debug session so its summary
     // (duration, reconnects, data gaps) is complete for export.
     Obd2DebugSessionRecorder.endSession();
-    if (_run.isRecording) await _fullDiagSnapshot('stop'); // #4550
-    _haltSampling(); // #4329 — the step a self-finalised trip takes too
+    final snapshotStop = _run.isRecording && !_run.degradedGpsOnly;
+    _haltSampling(); // close the trip before any optional OBD work can wait
+    if (snapshotStop) await _fullDiagSnapshot('stop'); // #4550
     await _droppedSession.stopReconnectScanner();
     _dropDetector.reset();
     _emitState();

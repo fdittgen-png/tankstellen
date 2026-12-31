@@ -192,6 +192,7 @@ void main() {
       // production flow — the link supervisor's reattach → `replaceService`).
       final liveTransport = FakeObd2Transport({
         ...initResponses(),
+        '0100': '41 00 BE 3F A8 13>',
         '010D': '41 0D 32>', // 50 km/h
         '010C': '41 0C 0E A6>', // ~937 rpm
       });
@@ -386,6 +387,7 @@ void main() {
 
       final live = FakeObd2Transport({
         ...initResponses(),
+        '0100': '41 00 BE 3F A8 13>',
         '010D': '41 0D 32>',
         '010C': '41 0C 0E A6>',
       });

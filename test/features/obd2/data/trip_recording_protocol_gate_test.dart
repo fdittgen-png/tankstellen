@@ -136,6 +136,44 @@ void main() {
       await ctl.stop();
     });
 
+    test('failed protocol on a replacement does not start blind polling',
+        () async {
+      final transport = FakeObd2Transport(answeringBus());
+      final svc = Obd2Service(transport);
+      await svc.connect();
+      final ctl = TripRecordingController(
+        service: svc,
+        pollInterval: const Duration(minutes: 1),
+        schedulerTickRate: const Duration(milliseconds: 10),
+        pausedRepo: PausedTripRepository(box: pausedBox),
+        historyRepo: TripHistoryRepository(box: historyBox),
+        silentReconnectWindow: Duration.zero,
+      );
+      await ctl.start();
+      ctl.updateGpsFix(latitude: 48, longitude: 7, speedKmh: 40);
+      ctl.debugTriggerDrop();
+      final silentTransport = FakeObd2Transport({
+        ...answeringBus(),
+        '0100': 'NO DATA>',
+      });
+      final silent = Obd2Service(silentTransport);
+      await silent.connect();
+      ctl.replaceService(silent);
+      // A manual pause/resume uses the same protocol establishment gate.
+      ctl.pause();
+      ctl.resume();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(silentTransport.sentCommands, contains('0100'));
+      expect(silentTransport.sentCommands, isNot(contains('010C')));
+      expect(silentTransport.sentCommands, isNot(contains('010D')));
+      expect(ctl.currentState, TripRecordingControllerState.degradedGpsOnly);
+      final first = ctl.stop();
+      final second = ctl.stop();
+      expect(identical(first, second), isTrue);
+      await first;
+      expect(ctl.currentState, TripRecordingControllerState.stopped);
+    });
+
     test('an already-answered bus skips the establishment — no extra '
         'probe traffic on resume', () async {
       final transport = FakeObd2Transport(answeringBus());

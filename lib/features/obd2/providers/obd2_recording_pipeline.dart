@@ -244,11 +244,9 @@ class Obd2RecordingPipeline implements RecordingPipeline {
       // #1303 — phase transitions force an immediate snapshot.
       unawaited(_host.flushActiveSnapshot(force: true));
     });
-    // #2274 — going live clears the connecting stage for the live-metrics frame.
-    _host.state = _host.state.copyWith(
-      phase: TripRecordingPhase.recording,
-      clearConnectStage: true,
-    );
+    // The controller may already be GPS-degraded at start.
+    _host.state = stateAfterControllerChange(_host.state, ctl)
+        .copyWith(clearConnectStage: true);
   }
 
   /// #4312 — true only when the controller actually paused: a drop pause
@@ -261,7 +259,8 @@ class Obd2RecordingPipeline implements RecordingPipeline {
     final ctl = _controller;
     if (ctl == null) return false;
     ctl.resume();
-    return true;
+    _host.state = stateAfterControllerChange(_host.state, ctl);
+    return !ctl.isPaused;
   }
 
   @override // #3862
@@ -308,7 +307,10 @@ class Obd2RecordingPipeline implements RecordingPipeline {
     final sessionJournal = ctl.sessionJournal;
     if (!finalised) _host.setSaveStage(TripSaveStage.finalizingSummary);
     try {
-      if (!finalised) await ctl.refreshOdometer();
+      if (!finalised &&
+          ctl.currentState == TripRecordingControllerState.recording) {
+        await ctl.refreshOdometer();
+      }
     } catch (e, st) {
       log.error(e, st, layer: ErrorLayer.providers, context: const {
         'where': 'Obd2RecordingPipeline.stop: refreshOdometer failed'
@@ -362,9 +364,7 @@ class Obd2RecordingPipeline implements RecordingPipeline {
     // #1303 / #4311 / #4328 — the WAL row goes once the write landed, never
     // after a failed one; a self-finalised trip's own save already retired it.
     if (!finalised && outcome.isSettled) await _host.clearActiveSnapshot();
-    // #2548 — third beat, ONLY when cloud sync is on (the fire-and-forget
-    // upload is worded "Syncing in background…" and never blocks the
-    // resolve). The gate read must never derail the save flow.
+    // #2548 — cloud upload is background work; the optional gate must not fail the save.
     try {
       if (!finalised && _ref.read(tripsSyncEnabledProvider)) {
         _host.setSaveStage(TripSaveStage.syncingToCloud);

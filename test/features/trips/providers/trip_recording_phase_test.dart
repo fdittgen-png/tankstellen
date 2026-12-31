@@ -77,7 +77,8 @@ void main() {
       if (_isActive(e.key)) continue;
       for (final to in e.value.where(_isActive)) {
         expect(
-          {TripRecordingPhase.recording, TripRecordingPhase.pausedDueToDrop},
+          {TripRecordingPhase.recording, TripRecordingPhase.pausedDueToDrop,
+            TripRecordingPhase.degradedGpsOnly},
           contains(to),
           reason: '${e.key.name}→${to.name}: an inactive phase becomes '
               'active only by starting, or by restoring a killed trip',

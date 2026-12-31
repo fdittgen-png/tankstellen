@@ -188,9 +188,12 @@ mixin _TripRecordingTelemetryIngest on _TripRecordingSessionState {
   /// the save-as-fill-up gets a ground-truth end km rather than a
   /// derived value.
   Future<void> refreshOdometer() async {
+    final service = _service;
+    if (_run.stopped || !service.isConnected || _run.degradedGpsOnly) return;
     _odometer.beginRefresh(_now());
-    final km = await _service.readOdometerKm();
-    if (km == null) return;
+    final km = await boundedStartRead(
+        service.readOdometerKm(), kObd2TripStartOdometerBudget);
+    if (km == null || _run.stopped || !identical(service, _service)) return;
     // #3877 — the reading, WHEN it landed and at WHICH trip distance are
     // recorded together, so a stop after it can add the distance driven
     // since without the three ever disagreeing.

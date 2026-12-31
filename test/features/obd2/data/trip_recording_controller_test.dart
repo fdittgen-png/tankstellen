@@ -700,8 +700,8 @@ void main() {
     });
 
     test(
-        'resume() flips state back to recording, cancels the grace '
-        'timer, and clears the paused-trips box row', () async {
+        'manual resume on a dead link preserves paused snapshot; fresh GPS '
+        'resumes the same trip without pretending OBD2 recovered', () async {
       final transport = FakeObd2Transport(initResponses());
       await transport.connect();
       final ctl = TripRecordingController(
@@ -720,20 +720,25 @@ void main() {
       expect(pausedRepo.loadAll(), hasLength(1));
       expect(ctl.currentState, TripRecordingControllerState.pausedDueToDrop);
 
+      // The drop's best-effort disconnect has settled.
+      await Future<void>.delayed(Duration.zero);
       ctl.resume();
-      // Resume should flip the state back to recording even though
-      // no new readings have arrived yet.
-      expect(ctl.currentState, TripRecordingControllerState.recording);
+      expect(ctl.currentState, TripRecordingControllerState.pausedDueToDrop);
+      expect(pausedRepo.loadAll(), hasLength(1));
+      final session = ctl.sessionId;
+      ctl.updateGpsFix(latitude: 48, longitude: 7, speedKmh: 40);
+      ctl.resume();
+      expect(ctl.currentState, TripRecordingControllerState.degradedGpsOnly);
+      expect(ctl.sessionId, session);
 
       // Wait past the original grace deadline — nothing should be
       // finalised because the grace timer was cancelled on resume.
       await Future<void>.delayed(const Duration(milliseconds: 120));
       expect(historyRepo.loadAll(), isEmpty,
           reason: 'resume must cancel the grace timer');
-      // Paused row is cleared because the session is live again.
-      expect(pausedRepo.loadAll(), isEmpty,
-          reason: 'resume must delete the paused-trips row so a '
-              'subsequent pause writes a fresh snapshot');
+      expect(pausedRepo.loadAll(), hasLength(1),
+          reason: 'retain recovery data until verified reattach or save');
+      await ctl.stop();
     });
 
     test(

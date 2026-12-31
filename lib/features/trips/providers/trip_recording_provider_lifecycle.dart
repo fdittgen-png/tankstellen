@@ -26,7 +26,8 @@ mixin _TripRecordingLifecycle
   /// No-op when a trip is already active or another start is in
   /// progress — the caller falls through to its already-active branch.
   void enterConnecting({String? vehicleId}) {
-    if (state.isActive || _startInProgress || state.isConnecting) return;
+    if (state.isActive || _startInProgress || _stopInFlight != null ||
+        state.isConnecting) return;
     _lastTrip.begin(
       vehicleId: vehicleId ?? _tryReadActiveVehicle()?.id,
       startedAt: DateTime.now(),
@@ -91,8 +92,9 @@ mixin _TripRecordingLifecycle
           state.phase != TripRecordingPhase.pausedDueToDrop) {
         return;
       }
+      // The pipeline publishes the controller's actual state, including a
+      // still-paused or GPS-degraded recording after a failed recovery.
       obd2.resume();
-      _publish(state.copyWith(phase: TripRecordingPhase.recording), 'resume');
       return;
     }
     // #1347 — cold-start recovery left us with a snapshot but no
@@ -119,7 +121,14 @@ mixin _TripRecordingLifecycle
   /// [AutoTripCoordinator] calls [stopAndSaveAutomatic] (the typed
   /// wrapper below) so the launcher-icon badge increments only when
   /// the coordinator was the one that decided to save.
-  Future<StoppedTripResult> stop({bool automatic = false}) async {
+  Future<StoppedTripResult>? _stopInFlight;
+
+  Future<StoppedTripResult> stop({bool automatic = false}) =>
+      _stopInFlight ??= _stopOnce(automatic: automatic).whenComplete(() {
+        _stopInFlight = null;
+      });
+
+  Future<StoppedTripResult> _stopOnce({required bool automatic}) async {
     // #2190 / #2227 — both modes run a [RecordingPipeline] now (OBD2 and
     // GPS-only). Delegate the full teardown — the OBD2 pipeline owns the
     // controller / service / subscriptions and drives the WAL clear
@@ -187,6 +196,7 @@ mixin _TripRecordingLifecycle
   /// subsequent fill-up save path can still resolve the link-window
   /// (#888) after the user lands back on the fill-up screen.
   void reset() {
+    if (_stopInFlight != null) return; // the save owns its snapshot until done
     // #1303 — discarding a trip (a running one, or one handed back after a
     // process death) drops its WAL row, or the next launch hands it back.
     // #4328 — a STOPPED trip's rows are its save's: gone once the write
