@@ -161,7 +161,7 @@ mixin _TripRecordingLifecycle
       // sample buffer, and an empty slot saves a trip with no samples.
       _pipelineSlot.release();
       _recordEndOdometer(result); // #3877
-      if (result.saveFailed && autoFinalised && _activeSnapshot != null) {
+      if (result.saveFailed && (autoFinalised || _retryOnlySnapshot) && _activeSnapshot != null) {
         _retryOnlySnapshot = true;
         final id = _activeSnapshot!.id;
         final recovered = await _resolveActiveRepo()?.loadSnapshotWithSamples();

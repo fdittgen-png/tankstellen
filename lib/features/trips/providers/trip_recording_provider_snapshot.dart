@@ -231,7 +231,9 @@ mixin _TripRecordingSnapshot on _$TripRecording, _TripRecordingCore {
     final ctl = _obd2?.controller;
     if (ctl == null) return const [];
     await _flushActiveSnapshot(force: true, terminal: true);
-    final wal = _resolveActiveRepo()?.sampleWal;
+    final repo = _resolveActiveRepo();
+    final wal = repo?.sampleWal ?? (repo == null && _walWrittenCount > 0
+        ? ActiveTripSampleWal.instance : null);
     if (wal == null || !wal.isWritable) {
       return List<TripSample>.unmodifiable(ctl.capturedSamples);
     }

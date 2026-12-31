@@ -160,8 +160,6 @@ mixin _TripRecordingPersist
     try {
       // #4328 — a write that did not land is not a save. Say so, and the
       // caller keeps the WAL row the next launch recovers the trip from.
-      final repo = ref.read(tripHistoryRepositoryProvider);
-      if (repo == null) throw StateError('trip history box is not open');
       entry = finishedTripEntry(
         summary,
         tripId: tripId,
@@ -177,12 +175,22 @@ mixin _TripRecordingPersist
         termination: termination,
         sessionJournal: sessionJournal,
       );
+      final repo = ref.read(tripHistoryRepositoryProvider);
+      if (repo == null) throw StateError('trip history box is not open');
       if (!await repo.save(entry)) throw StateError('the write did not land');
     } catch (e, st) {
       log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording._saveToHistory'});
       // #4378 — keep the trip under its own id: the active-trip WAL holds
       // ONE row, and the next recording seeds over it.
-      if (entry != null) await PendingTripSaves.resolve()?.keep(entry);
+      final pending = PendingTripSaves.resolve();
+      if (entry != null) await pending?.keep(entry);
+      final active = _activeSnapshot;
+      if (active != null && active.id == tripId) {
+        _retryOnlySnapshot = !(pending?.loadAll().any((e) => e.id == active.id) ?? false);
+        if (_retryOnlySnapshot) {
+          _activeSnapshot = active.copyWith(summary: summary, samples: samples);
+        }
+      }
       return TripPersistOutcome.failed;
     }
     try {
