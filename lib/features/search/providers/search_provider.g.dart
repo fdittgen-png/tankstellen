@@ -97,7 +97,7 @@ final class SearchStateProvider
   }
 }
 
-String _$searchStateHash() => r'75a25e04f60b02165c99d9c7cf8d1e27cade9d21';
+String _$searchStateHash() => r'e0ace12ad443fba4e3d7216e3d0ba052169c7e7f';
 
 /// Manages the station search lifecycle and exposes results as [AsyncValue].
 ///
