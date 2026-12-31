@@ -7,7 +7,7 @@
 
 [Workflow source](../../../.github/workflows/daily-github-release.yml) · [CI usage](../CI_USAGE.md) · [All workflows](../../../.github/workflows/README.md)
 
-21:00 UTC GitHub prerelease. Skips when no commits landed since the prior nightly. All jobs check out and verify the same event SHA; none reads moving master. Downloads Android and Apple artifacts from this run. It publishes a GitHub release, independently of the tester-store train; these destinations are intentionally distinct.
+21:00 UTC GitHub prerelease. Skips when no commits landed since the prior nightly. All jobs check out and verify the same event SHA; none reads moving master. Downloads Android and Apple artifacts from this run. A failed Android build blocks the release; a failed Apple build does not, and the notes then say that the iOS files are missing. It publishes a GitHub release, independently of the tester-store train; these destinations are intentionally distinct.
 
 | Property | Contract |
 |---|---|
