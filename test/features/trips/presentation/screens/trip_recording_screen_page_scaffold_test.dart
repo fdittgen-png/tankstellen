@@ -130,6 +130,7 @@ void main() {
       await pumpApp(
         tester,
         const TripRecordingScreen(),
+        settle: false,
         overrides: [
           tripRecordingProvider.overrideWith(() => fake),
           shellBarHiddenProvider.overrideWith(_HiddenShellBar.new),
@@ -137,6 +138,7 @@ void main() {
           recordingProfileOverride() as Object,
         ],
       );
+      await tester.pump(const Duration(milliseconds: 350));
       final stop = find.byKey(const Key('tripStopButton'));
       final resume = find.byKey(const Key('tripPauseButton'));
       expect(stop.hitTestable(), findsOneWidget);
@@ -146,6 +148,7 @@ void main() {
       await tester.pump();
       expect(fake.resumeCalls, 1);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('GPS-only setting does not restart an existing dropped trip',
@@ -164,10 +167,12 @@ void main() {
         ],
       );
       await tester.tap(find.byKey(const Key('trajets_start_recording_button')));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(fake.gpsStarts, 0);
       expect(find.byType(TripRecordingScreen), findsOneWidget);
       expect(find.byKey(const Key('tripStopButton')).hitTestable(), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('return to an in-flight connection and cancel from toolbar',
