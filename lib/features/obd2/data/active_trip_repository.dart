@@ -279,11 +279,14 @@ class ActiveTripRepository {
 
   /// Drop the active snapshot. Called on `stop()` / `reset()` so
   /// the recovery service doesn't surface a phantom on next launch.
-  Future<void> clearSnapshot() async {
+  Future<void> clearSnapshot({String? expectedId}) async {
     try {
+      if (expectedId != null && loadSnapshot()?.id != expectedId) return;
       // Row first: it is the recovery gate callers observe; the file
       // cleanup follows (order also keeps pre-#3758 caller timing).
       await _box.delete(_singletonKey);
+      // A newer snapshot owns the WAL; never clear another session's data.
+      if (expectedId != null && loadSnapshot() != null) return;
       await sampleWal?.clear();
     } catch (e, st) {
       log.error(e, st, layer: ErrorLayer.storage, context: const {'where': 'ActiveTripRepository.clearSnapshot'});

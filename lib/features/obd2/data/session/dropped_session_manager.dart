@@ -100,6 +100,9 @@ class DroppedSessionManager {
   Timer? _graceTimer;
   Timer? _silentReconnectTimer;
   Obd2ReattachSource? _reconnectScanner;
+  int _scannerGeneration = 0;
+  Future<bool>? _terminalFinalisation;
+  Future<bool>? get terminalFinalisation => _terminalFinalisation;
 
   /// #1904 — true between a transport drop and either a silent
   /// reconnect or the escalation to the visible drop.
@@ -170,6 +173,7 @@ class DroppedSessionManager {
   void handleDrop({
     TripDropReason reason = TripDropReason.transportError,
   }) {
+    if (_host.stopped) return;
     final degraded = _host.degradedGpsOnly; // #3776 — already handled
     if (_host.pausedDueToDrop || _silentlyReconnecting || degraded) return;
     // #3859 — the engine was switched off with GPS alive: not a drop to
@@ -256,6 +260,7 @@ class DroppedSessionManager {
   /// Reaction when the reconnect scanner finds the adapter again. The
   /// scanner self-stops before firing this callback.
   void onScannerReconnect() {
+    if (_host.stopped) return;
     _reconnectScanner = null;
     if (_host.degradedGpsOnly) {
       // #2565 — OBD2 re-attached while recording GPS-only. #4196 — the
@@ -292,9 +297,8 @@ class DroppedSessionManager {
   /// dispatch + reset failure streaks first). Respects a user pause that
   /// landed during the window.
   void _resumePollingAfterSilentReconnect() {
-    _dropReason = null;
+    // Keep recovery evidence until the first verified engine parse.
     _host.resetDropDetector();
-    clearPausedTripRow();
     _trace(AutoRecordEventKind.silentReconnectSucceeded);
     _host.resumeScheduler();
     if (!_host.paused && !_host.stopped) _host.startScheduler();
@@ -326,13 +330,29 @@ class DroppedSessionManager {
   /// into trip-history + deletes the paused row (#2565 — persistence in the
   /// resolver), then stops the host.
   Future<void> _onGraceWindowElapsed() async {
-    if (!_host.pausedDueToDrop) return;
-    await stopReconnectScanner();
-    _note(RecordingSessionEventKind.ended, 'graceWindowExpiry'); // #3795
-    await _repos.finaliseToHistory(_host, dropReason: _dropReason?.name);
-    _host.finalise(); // #4068 — one terminal transition, shared
-    _graceTimer = null;
-    _host.emitState();
+    if (!_host.pausedDueToDrop || _host.stopped) return;
+    await _finaliseOnce('graceWindowExpiry');
+  }
+
+  Future<bool> _finaliseOnce(String cause) {
+    final pending = _terminalFinalisation;
+    if (pending != null) return pending;
+    if (_host.stopped) return Future.value(false);
+    final completion = Completer<bool>();
+    _terminalFinalisation = completion.future;
+    _host.finalise(); // synchronously fences sampling and manual saves
+    unawaited(() async {
+      var saved = false;
+      try {
+        await stopReconnectScanner();
+        _note(RecordingSessionEventKind.ended, cause);
+        saved = await _repos.finaliseToHistory(_host, dropReason: _dropReason?.name);
+      } finally {
+        completion.complete(saved);
+        _host.emitState();
+      }
+    }());
+    return completion.future;
   }
 
   /// Cancel the grace timer + clear the drop reason — called by the

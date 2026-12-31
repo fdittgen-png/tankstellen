@@ -58,16 +58,14 @@ mixin _TripRecordingPersist
     // kind the row's evidence names (see recoveredTripKind).
     final summary = recoveredTripSummary(snapshot);
 
-    // Transition state synchronously so the recording screen flips to
-    // the summary view immediately — even if the Hive writes below
-    // race against provider disposal in a test harness.
-    _publish(state.copyWith(phase: TripRecordingPhase.finished),
-        'finalise recovered');
+    _publish(state.copyWith(phase: TripRecordingPhase.saving,
+        saveStage: TripSaveStage.savingToHistory), 'finalise recovered: saving');
 
+    final entry = recoveredTripEntry(snapshot, summary);
     var saved = false;
     try {
       saved = await deps.historyRepo
-              ?.save(recoveredTripEntry(snapshot, summary)) ??
+              ?.save(entry) ??
           false;
     } catch (e, st) {
       log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording recovered finalise: save failed'});
@@ -77,6 +75,7 @@ mixin _TripRecordingPersist
       odometerStartKm: snapshot.odometerStartKm,
       odometerLatestKm: snapshot.odometerLatestKm,
       entryId: saved ? snapshot.id : null,
+      saveFailed: !saved,
     );
 
     // Clear the snapshot BEFORE the best-effort observer-refresh and
@@ -85,7 +84,15 @@ mixin _TripRecordingPersist
     // throw or race against provider disposal in a test harness.
     // #4328 — and ONLY once the trip is in history: after a failed
     // write the WAL row is the trip, for the next launch to hand back.
-    if (saved) await _clearActiveSnapshot();
+    if (saved) {
+      await _clearActiveSnapshot(expectedId: snapshot.id);
+    } else {
+      // A retry copy keyed by trip id survives the next WAL seed. If the
+      // pending-store write also fails, keep this paused snapshot owned.
+      final pending = PendingTripSaves.resolve();
+      await pending?.keep(entry);
+      _retryOnlySnapshot = !(pending?.loadAll().any((e) => e.id == entry.id) ?? false);
+    }
 
     try {
       deps.historyList?.refresh();
@@ -93,18 +100,11 @@ mixin _TripRecordingPersist
       log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording recovered finalise: list refresh failed'});
     }
 
-    // Mirror the auto-record badge bookkeeping the regular
-    // `_saveToHistory` path applies — a recovered auto-trip is still
-    // an "unseen" trip the user should see in the launcher.
-    if (deps.badge != null) {
-      try {
-        final badge = await deps.badge!;
-        await badge.increment();
-      } catch (e, st) {
-        log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording recovered finalise: badge bump failed'});
-      }
+    if (ref.mounted) {
+      _publish(state.copyWith(phase: _retryOnlySnapshot ? TripRecordingPhase.pausedDueToDrop : TripRecordingPhase.finished,
+          clearSaveStage: true), 'finalise recovered');
     }
-
+    if (saved) unawaited(incrementSavedTripBadge(deps.badge));
     return result;
   }
 
@@ -147,12 +147,11 @@ mixin _TripRecordingPersist
     }
     // #3878 — ONE entry: saved, then reused for the upload (no re-decode
     // of the row just written).
+    final badge = readSavedTripBadge(ref, automatic: automatic);
     TripHistoryEntry? entry;
     try {
       // #4328 — a write that did not land is not a save. Say so, and the
       // caller keeps the WAL row the next launch recovers the trip from.
-      final repo = ref.read(tripHistoryRepositoryProvider);
-      if (repo == null) throw StateError('trip history box is not open');
       entry = finishedTripEntry(
         summary,
         tripId: tripId,
@@ -168,14 +167,26 @@ mixin _TripRecordingPersist
         termination: termination,
         sessionJournal: sessionJournal,
       );
+      final repo = ref.read(tripHistoryRepositoryProvider);
+      if (repo == null) throw StateError('trip history box is not open');
       if (!await repo.save(entry)) throw StateError('the write did not land');
     } catch (e, st) {
       log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording._saveToHistory'});
       // #4378 — keep the trip under its own id: the active-trip WAL holds
       // ONE row, and the next recording seeds over it.
-      if (entry != null) await PendingTripSaves.resolve()?.keep(entry);
+      final pending = PendingTripSaves.resolve();
+      if (entry != null) await pending?.keep(entry);
+      final active = _activeSnapshot;
+      if (active != null && active.id == tripId) {
+        _retryOnlySnapshot = !(pending?.loadAll().any((e) => e.id == active.id) ?? false);
+        if (_retryOnlySnapshot) {
+          _activeSnapshot = active.copyWith(summary: summary, samples: samples);
+        }
+      }
       return TripPersistOutcome.failed;
     }
+    unawaited(incrementSavedTripBadge(badge));
+    if (!ref.mounted) return TripPersistOutcome.saved;
     try {
       ref.read(tripHistoryListProvider.notifier).refresh();
       // #2392 — calibrate the vehicle's physicsScale from this trip's
@@ -183,18 +194,6 @@ mixin _TripRecordingPersist
       // trips). Fire-and-forget: a calibration failure must never derail
       // the trip-save flow.
       unawaited(_calibratePhysicsScale(summary, samples, vehicleId));
-      // Phase 5 (#1004): bump the launcher-icon badge so the user sees
-      // "something happened while I was driving" without opening the
-      // app. The decrement fires when the user lands on the trip
-      // detail screen for this auto-recorded trip.
-      if (automatic) {
-        try {
-          final badge = await ref.read(autoRecordBadgeServiceProvider.future);
-          await badge.increment();
-        } catch (e, st) {
-          log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording auto-record badge increment'});
-        }
-      }
       // #1479 phase 2 / #1665 — opportunistic upload of the freshly
       // saved summary to TankSync. Gated by `tripsSyncEnabledProvider`
       // — the single source of truth (non-anonymous account ∧ cloud

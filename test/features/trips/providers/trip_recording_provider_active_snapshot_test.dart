@@ -1,12 +1,15 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:tankstellen/core/storage/hive_boxes.dart';
+import 'package:tankstellen/core/feedback/auto_record_badge_provider.dart';
+import 'package:tankstellen/core/feedback/auto_record_badge_service.dart';
 import 'package:tankstellen/features/obd2/data/active_trip_repository.dart';
 import 'package:tankstellen/features/obd2/data/session/obd2_service.dart';
 import 'package:tankstellen/features/obd2/data/transport/obd2_transport.dart';
@@ -378,7 +381,12 @@ void main() {
     'resume() after restoreFromSnapshot also salvages snapshot to '
     'history (#1347)',
     () async {
-      final container = ProviderContainer();
+      // The launcher badge can remain unresolved (e.g. a blocked platform
+      // SharedPreferences call). It must not gate the durable stop.
+      final badgeGate = Completer<AutoRecordBadgeService>();
+      final container = ProviderContainer(overrides: [
+        autoRecordBadgeServiceProvider.overrideWith((ref) => badgeGate.future),
+      ]);
       addTearDown(container.dispose);
 
       final notifier = container.read(tripRecordingProvider.notifier);
@@ -418,12 +426,13 @@ void main() {
       // behaviour is that the captured samples are not silently lost.
       notifier.resume();
 
-      // resume() is `void` and fires its salvage as an unawaited
-      // future — drain the microtask queue so the chained Hive
-      // writes (save → clearSnapshot) settle before we assert. A
-      // small real-time delay is necessary because Hive's internal
-      // write futures don't all chain off a single microtask.
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // Resume must claim the terminal save itself. The public Stop entry
+      // then joins that same in-flight future, rather than guessing how
+      // long Hive and badge callbacks may take on a busy CI worker.
+      expect(notifier.state.phase, TripRecordingPhase.saving);
+      final result = await notifier.stop();
+      expect(result.saveFailed, isFalse);
+      expect(result.entryId, snap.id);
 
       final historyRepo = TripHistoryRepository(box: historyBox);
       final entries = historyRepo.loadAll();
@@ -438,6 +447,11 @@ void main() {
 
       expect(activeRepo.loadSnapshot(), isNull);
       expect(notifier.state.phase, TripRecordingPhase.finished);
+      expect(badgeGate.isCompleted, isFalse);
+      final badge = _ControlledBadge();
+      badgeGate.complete(badge);
+      await badge.incremented.future;
+      expect(badge.count, 1);
     },
   );
 }
@@ -477,5 +491,28 @@ Map<String, String> _elmOk() => const {
       'ATL0': 'OK>',
       'ATH0': 'OK>',
       'ATSP0': 'OK>',
+      '0100': '41 00 FF FF FF FF>',
+      '0120': '41 20 FF FF FF FF>',
+      '0140': '41 40 FF FF FF FF>',
+      '0160': '41 60 FF FF FF FF>',
+      '0180': '41 80 FF FF FF FF>',
+      '01A0': '41 A0 FF FF FF FF>',
+      '01C0': '41 C0 FF FF FF FE>',
       '01A6': '41 A6 00 01 6A 2C>',
     };
+
+/// A released badge future proves the detached increment still runs once.
+class _ControlledBadge implements AutoRecordBadgeService {
+  final incremented = Completer<void>();
+  @override
+  int count = 0;
+  @override
+  Future<void> increment() async {
+    count++;
+    if (!incremented.isCompleted) incremented.complete();
+  }
+  @override
+  Future<void> decrement() async { if (count > 0) count--; }
+  @override
+  Future<void> markAllAsRead() async { count = 0; }
+}

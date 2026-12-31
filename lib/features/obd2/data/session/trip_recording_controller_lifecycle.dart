@@ -49,6 +49,7 @@ mixin _TripRecordingLifecycle
   /// not running, or already paused either way (a drop pause included).
   bool pause() {
     if (!_run.pauseByUser()) return false;
+    ++_serviceGeneration; // reject reads from before this pause
     _fullDiag?.mark('pause');
     _scheduler?.stop();
     _emitState();
@@ -57,8 +58,56 @@ mixin _TripRecordingLifecycle
 
   /// Resume a paused recording. Works from both user-pause and
   /// drop-pause states. Idempotent; no-op if not paused.
+  Obd2Service? _dropResumeWork;
+  int? _dropResumeGeneration;
+
   void resume() {
-    if (!_run.isPaused) return;
+    if (!_run.isPaused || _run.stopped) return;
+    if (_run.pausedDueToDrop) {
+      if (_needsReattach || !_service.isConnected) {
+        _droppedSession.resumeWithGpsOrWait();
+        if (!_run.pausedDueToDrop) {
+          _run.clearUserPause();
+          _emitState();
+        }
+        return;
+      }
+      if (_service.busProbe != Obd2BusProbeResult.answered) {
+        final service = _service;
+        if (identical(_dropResumeWork, service) &&
+            _dropResumeGeneration == _serviceGeneration) {
+          return;
+        }
+        _dropResumeWork = service;
+        _dropResumeGeneration = _serviceGeneration;
+        unawaited(_finishDropResume(service, _serviceGeneration));
+        return;
+      }
+    }
+    _resumeConfirmed();
+  }
+
+  Future<void> _finishDropResume(Obd2Service service, int generation) async {
+    try {
+      final answered = await _ensureVehicleProtocol(where: 'drop-resume');
+      if (_run.stopped || !_run.pausedDueToDrop ||
+          generation != _serviceGeneration || !identical(service, _service)) {
+        return;
+      }
+      if (answered) {
+        _resumeConfirmed();
+      } else {
+        _droppedSession.retryPausedRecovery();
+      }
+    } finally {
+      if (identical(_dropResumeWork, service) &&
+          _dropResumeGeneration == generation) {
+        _dropResumeWork = null;
+      }
+    }
+  }
+
+  void _resumeConfirmed() {
     _fullDiag?.mark('resume', {'afterDrop': _run.pausedDueToDrop});
     if (_run.pausedDueToDrop) {
       // Cancel the grace timer + clear the drop-reaction reason.
@@ -90,6 +139,10 @@ mixin _TripRecordingLifecycle
   static const Duration _reconnectGrace = Duration(seconds: 8);
 
   void replaceService(Obd2Service service) {
+    if (_run.stopped) return;
+    ++_serviceGeneration;
+    _needsReattach = false;
+    _awaitingFreshEngineData = true;
     final old = _service;
     _service = service;
     _fullDiag?.mark('service-rebound');
@@ -187,7 +240,17 @@ mixin _TripRecordingLifecycle
     // timeout strikes, and the poll cadence would livelock the search
     // (#3577) for the rest of the trip. One quiet window here fixes all
     // of them at once. No-op when the bus is already confirmed.
-    if (!await _run.alive(_ensureVehicleProtocol(where: 'trip-start'))) return;
+    final protocolReady = await _ensureVehicleProtocol(where: 'trip-start');
+    if (_run.stopped) return;
+    if (!protocolReady) {
+      _scheduler = _schedulerOverride ?? _buildScheduler();
+      _subscribeAllTiers(_scheduler!);
+      _emitTimer = Timer.periodic(_pollInterval, (_) => _emit());
+      // With a silent ECU, no identity/diagnostic/ordinary PID reads are
+      // valid. GPS can carry this trip; otherwise keep its paused snapshot.
+      _droppedSession.handleDrop(reason: TripDropReason.silentFailure);
+      return;
+    }
     if (!await _run.alive(_readTripIdentity())) return;
     if (!await _run.alive(_fullDiagSnapshot('start'))) return; // #4550
 
@@ -207,21 +270,23 @@ mixin _TripRecordingLifecycle
   @override
   Future<void> _readTripIdentity() async {
     if (!_identity.claim()) return;
-    _odometer.recordStart(
-      await boundedStartRead(
-          _service.readOdometerKm(), kObd2TripStartOdometerBudget),
-      _now(),
-    );
-    _vin = await boundedStartRead(
-        readTripVinOnce(_service), kObd2TripStartVinBudget);
-    // #3429 — one-shot ECU fuel-type read (PID 0x51), promoted from the
-    // VIN auto-population flow: runtime truth beating the free-text profile
-    // fuel key for this session's AFR/density (manual overrides still win).
-    // Fire-and-forget: trip start never waits on this nicety — a silent
-    // adapter degrades it to null after its bounded budget.
-    unawaited(boundedStartRead(_service.readFuelType(),
-            kObd2TripStartFuelTypeBudget)
-        .then((k) => _liveSampleSnapshot.sessionFuelTypeKey = k));
+    final service = _service;
+    final generation = _serviceGeneration;
+    bool current() => !_run.stopped && !_run.isPaused &&
+        generation == _serviceGeneration && identical(service, _service);
+    final odometer = await boundedStartRead(
+        service.readOdometerKm(), kObd2TripStartOdometerBudget);
+    if (!current()) return;
+    _odometer.recordStart(odometer, _now());
+    final vin = await boundedStartRead(
+        readTripVinOnce(service), kObd2TripStartVinBudget);
+    if (!current()) return;
+    _vin = vin;
+    // #3429 — fuel-type discovery stays off the hot path.
+    unawaited(boundedStartRead(service.readFuelType(),
+        kObd2TripStartFuelTypeBudget).then((k) {
+      if (current()) _liveSampleSnapshot.sessionFuelTypeKey = k;
+    }));
   }
 
   /// #3862 — the driver answered "Keep" on the parked prompt: stay
@@ -258,13 +323,32 @@ mixin _TripRecordingLifecycle
   /// (or if it ended without any site attributing a cause).
   TripTermination? get termination => _termination;
 
-  Future<TripSummary> stop({List<TripSample>? allSamples}) async {
+  Future<TripSummary>? _stopInFlight;
+  bool _stopSnapshotRequested = false;
+
+  /// Freeze the trip before the pipeline reads the final WAL and odometer.
+  /// False means another terminal path already owns it.
+  bool freezeForStop() {
+    if (_run.stopped) return false;
+    _stopSnapshotRequested = _run.isRecording && !_run.degradedGpsOnly;
+    _haltSampling();
+    return true;
+  }
+
+  Future<bool>? get autoFinalisation => _droppedSession.terminalFinalisation;
+
+  Future<TripSummary> stop({List<TripSample>? allSamples}) =>
+      _stopInFlight ??= _stopOnce(allSamples: allSamples);
+
+  Future<TripSummary> _stopOnce({List<TripSample>? allSamples}) async {
     _allSamplesForFinalise = allSamples;
     // #1925 — finalise the opt-in OBD2 debug session so its summary
     // (duration, reconnects, data gaps) is complete for export.
     Obd2DebugSessionRecorder.endSession();
-    if (_run.isRecording) await _fullDiagSnapshot('stop'); // #4550
-    _haltSampling(); // #4329 — the step a self-finalised trip takes too
+    freezeForStop();
+    final automaticSave = autoFinalisation;
+    if (automaticSave != null) await automaticSave;
+    if (_stopSnapshotRequested) await _fullDiagSnapshot('stop'); // #4550
     await _droppedSession.stopReconnectScanner();
     _dropDetector.reset();
     _emitState();

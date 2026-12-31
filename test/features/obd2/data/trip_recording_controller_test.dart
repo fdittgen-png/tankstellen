@@ -30,6 +30,13 @@ void main() {
         'ATL0': 'OK>',
         'ATH0': 'OK>',
         'ATSP0': 'OK>',
+        '0100': '41 00 FF FF FF FF>',
+        '0120': '41 20 FF FF FF FF>',
+        '0140': '41 40 FF FF FF FF>',
+        '0160': '41 60 FF FF FF FF>',
+        '0180': '41 80 FF FF FF FF>',
+        '01A0': '41 A0 FF FF FF FF>',
+        '01C0': '41 C0 FF FF FF FE>',
         '01A6': '41 A6 00 01 6A 2C>',
       });
       final service = Obd2Service(transport);
@@ -53,6 +60,13 @@ void main() {
         'ATL0': 'OK>',
         'ATH0': 'OK>',
         'ATSP0': 'OK>',
+        '0100': '41 00 FF FF FF FF>',
+        '0120': '41 20 FF FF FF FF>',
+        '0140': '41 40 FF FF FF FF>',
+        '0160': '41 60 FF FF FF FF>',
+        '0180': '41 80 FF FF FF FF>',
+        '01A0': '41 A0 FF FF FF FF>',
+        '01C0': '41 C0 FF FF FF FE>',
         '01A6': 'NO DATA>',
       });
       final service = Obd2Service(transport);
@@ -77,6 +91,13 @@ void main() {
         'ATL0': 'OK>',
         'ATH0': 'OK>',
         'ATSP0': 'OK>',
+        '0100': '41 00 FF FF FF FF>',
+        '0120': '41 20 FF FF FF FF>',
+        '0140': '41 40 FF FF FF FF>',
+        '0160': '41 60 FF FF FF FF>',
+        '0180': '41 80 FF FF FF FF>',
+        '01A0': '41 A0 FF FF FF FF>',
+        '01C0': '41 C0 FF FF FF FE>',
         '01A6': '41 A6 00 01 6A 2C>',
       });
       final service = Obd2Service(transport);
@@ -116,6 +137,13 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          '0100': '41 00 FF FF FF FF>',
+          '0120': '41 20 FF FF FF FF>',
+          '0140': '41 40 FF FF FF FF>',
+          '0160': '41 60 FF FF FF FF>',
+          '0180': '41 80 FF FF FF FF>',
+          '01A0': '41 A0 FF FF FF FF>',
+          '01C0': '41 C0 FF FF FF FE>',
         },
         onOdometer: () {
           call++;
@@ -152,6 +180,13 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          '0100': '41 00 FF FF FF FF>',
+          '0120': '41 20 FF FF FF FF>',
+          '0140': '41 40 FF FF FF FF>',
+          '0160': '41 60 FF FF FF FF>',
+          '0180': '41 80 FF FF FF FF>',
+          '01A0': '41 A0 FF FF FF FF>',
+          '01C0': '41 C0 FF FF FF FE>',
           '015E': 'NO DATA>',
           '0110': 'NO DATA>',
           '010B': '41 0B 50>', // MAP 80 kPa
@@ -191,6 +226,13 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          '0100': '41 00 FF FF FF FF>',
+          '0120': '41 20 FF FF FF FF>',
+          '0140': '41 40 FF FF FF FF>',
+          '0160': '41 60 FF FF FF FF>',
+          '0180': '41 80 FF FF FF FF>',
+          '01A0': '41 A0 FF FF FF FF>',
+          '01C0': '41 C0 FF FF FF FE>',
           '01A6': 'NO DATA>',
         });
         final service = Obd2Service(transport);
@@ -217,6 +259,15 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          // Advertise the PIDs this adapter actually answers, plus bitmap
+          // continuation bits. Advertising every rare precision PID would
+          // flood the test's deliberately small round-robin window.
+          '0100': '41 00 1E 1A 80 01>',
+          '0120': '41 20 00 02 00 01>',
+          '0140': '41 40 00 00 00 01>',
+          '0160': '41 60 00 00 00 01>',
+          '0180': '41 80 00 00 00 01>',
+          '01A0': '41 A0 04 00 00 00>',
           // Valid RPM: 41 0C 0E A6 → 939.5 rpm
           '010C': '41 0C 0E A6>',
           // Valid speed: 41 0D 32 → 50 km/h
@@ -275,6 +326,15 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          // Advertise the PIDs this adapter actually answers, plus bitmap
+          // continuation bits. Advertising every rare precision PID would
+          // flood the test's deliberately small round-robin window.
+          '0100': '41 00 1E 1A 80 01>',
+          '0120': '41 20 00 02 00 01>',
+          '0140': '41 40 00 00 00 01>',
+          '0160': '41 60 00 00 00 01>',
+          '0180': '41 80 00 00 00 01>',
+          '01A0': '41 A0 04 00 00 00>',
           '010C': '41 0C 0E A6>',
           '010D': '41 0D 32>',
           '0111': '41 11 40>',
@@ -321,6 +381,15 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          // Advertise the PIDs this adapter actually answers, plus bitmap
+          // continuation bits. Advertising every rare precision PID would
+          // flood the test's deliberately small round-robin window.
+          '0100': '41 00 1E 1A 80 01>',
+          '0120': '41 20 00 02 00 01>',
+          '0140': '41 40 00 00 00 01>',
+          '0160': '41 60 00 00 00 01>',
+          '0180': '41 80 00 00 00 01>',
+          '01A0': '41 A0 04 00 00 00>',
           '010C': '41 0C 0E A6>',
           '010D': '41 0D 32>',
           '0111': '41 11 40>',
@@ -382,6 +451,15 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          // Advertise the PIDs this adapter actually answers, plus bitmap
+          // continuation bits. Advertising every rare precision PID would
+          // flood the test's deliberately small round-robin window.
+          '0100': '41 00 1E 1A 80 01>',
+          '0120': '41 20 00 02 00 01>',
+          '0140': '41 40 00 00 00 01>',
+          '0160': '41 60 00 00 00 01>',
+          '0180': '41 80 00 00 00 01>',
+          '01A0': '41 A0 04 00 00 00>',
           '010C': '41 0C 0E A6>', // 939.5 rpm
           '010D': '41 0D 32>', // 50 km/h
           '0111': '41 11 40>',
@@ -445,6 +523,13 @@ void main() {
         'ATL0': 'OK>',
         'ATH0': 'OK>',
         'ATSP0': 'OK>',
+        '0100': '41 00 FF FF FF FF>',
+        '0120': '41 20 FF FF FF FF>',
+        '0140': '41 40 FF FF FF FF>',
+        '0160': '41 60 FF FF FF FF>',
+        '0180': '41 80 FF FF FF FF>',
+        '01A0': '41 A0 FF FF FF FF>',
+        '01C0': '41 C0 FF FF FF FE>',
         'ATAT1': 'OK>',
         '015E': 'NO DATA>',
         '0110': 'NO DATA>',
@@ -492,6 +577,13 @@ void main() {
         'ATL0': 'OK>',
         'ATH0': 'OK>',
         'ATSP0': 'OK>',
+        '0100': '41 00 FF FF FF FF>',
+        '0120': '41 20 FF FF FF FF>',
+        '0140': '41 40 FF FF FF FF>',
+        '0160': '41 60 FF FF FF FF>',
+        '0180': '41 80 FF FF FF FF>',
+        '01A0': '41 A0 FF FF FF FF>',
+        '01C0': '41 C0 FF FF FF FE>',
         'ATAT1': 'OK>',
         '015E': '41 5E 00 64>', // PID 5E direct fuel rate = 5.0 L/h
         '010C': '41 0C 0E A6>', // RPM ~937
@@ -561,6 +653,13 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          '0100': '41 00 FF FF FF FF>',
+          '0120': '41 20 FF FF FF FF>',
+          '0140': '41 40 FF FF FF FF>',
+          '0160': '41 60 FF FF FF FF>',
+          '0180': '41 80 FF FF FF FF>',
+          '01A0': '41 A0 FF FF FF FF>',
+          '01C0': '41 C0 FF FF FF FE>',
           '01A6': 'NO DATA>',
         };
 
@@ -700,8 +799,8 @@ void main() {
     });
 
     test(
-        'resume() flips state back to recording, cancels the grace '
-        'timer, and clears the paused-trips box row', () async {
+        'manual resume on a dead link preserves paused snapshot; fresh GPS '
+        'resumes the same trip without pretending OBD2 recovered', () async {
       final transport = FakeObd2Transport(initResponses());
       await transport.connect();
       final ctl = TripRecordingController(
@@ -720,20 +819,25 @@ void main() {
       expect(pausedRepo.loadAll(), hasLength(1));
       expect(ctl.currentState, TripRecordingControllerState.pausedDueToDrop);
 
+      // The drop's best-effort disconnect has settled.
+      await Future<void>.delayed(Duration.zero);
       ctl.resume();
-      // Resume should flip the state back to recording even though
-      // no new readings have arrived yet.
-      expect(ctl.currentState, TripRecordingControllerState.recording);
+      expect(ctl.currentState, TripRecordingControllerState.pausedDueToDrop);
+      expect(pausedRepo.loadAll(), hasLength(1));
+      final session = ctl.sessionId;
+      ctl.updateGpsFix(latitude: 48, longitude: 7, speedKmh: 40);
+      ctl.resume();
+      expect(ctl.currentState, TripRecordingControllerState.degradedGpsOnly);
+      expect(ctl.sessionId, session);
 
       // Wait past the original grace deadline — nothing should be
       // finalised because the grace timer was cancelled on resume.
       await Future<void>.delayed(const Duration(milliseconds: 120));
       expect(historyRepo.loadAll(), isEmpty,
           reason: 'resume must cancel the grace timer');
-      // Paused row is cleared because the session is live again.
-      expect(pausedRepo.loadAll(), isEmpty,
-          reason: 'resume must delete the paused-trips row so a '
-              'subsequent pause writes a fresh snapshot');
+      expect(pausedRepo.loadAll(), hasLength(1),
+          reason: 'retain recovery data until verified reattach or save');
+      await ctl.stop();
     });
 
     test(
@@ -851,6 +955,13 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          '0100': '41 00 FF FF FF FF>',
+          '0120': '41 20 FF FF FF FF>',
+          '0140': '41 40 FF FF FF FF>',
+          '0160': '41 60 FF FF FF FF>',
+          '0180': '41 80 FF FF FF FF>',
+          '01A0': '41 A0 FF FF FF FF>',
+          '01C0': '41 C0 FF FF FF FE>',
           '01A6': 'NO DATA>',
         };
 
@@ -1060,6 +1171,13 @@ void main() {
         'ATL0': 'OK>',
         'ATH0': 'OK>',
         'ATSP0': 'OK>',
+        '0100': '41 00 FF FF FF FF>',
+        '0120': '41 20 FF FF FF FF>',
+        '0140': '41 40 FF FF FF FF>',
+        '0160': '41 60 FF FF FF FF>',
+        '0180': '41 80 FF FF FF FF>',
+        '01A0': '41 A0 FF FF FF FF>',
+        '01C0': '41 C0 FF FF FF FE>',
       });
       final service = Obd2Service(transport);
       await service.connect();

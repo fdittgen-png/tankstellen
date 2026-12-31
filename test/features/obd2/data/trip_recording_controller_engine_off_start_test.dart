@@ -140,6 +140,7 @@ void main() {
     responses['ATRV'] = '14.2V>';
     responses['0100'] = '41 00 BE 3E B8 11>';
     responses['ATDPN'] = 'A6>';
+    responses['010C'] = '41 0C 0E A6>';
     nowValue = nowValue.add(const Duration(seconds: 11));
     gpsFix();
     await Future<void>.delayed(const Duration(milliseconds: 400));
@@ -157,7 +158,7 @@ void main() {
   });
 
   test('a silent probe WITH the alternator on (the #3780 livelock shape) '
-      'starts the ordinary way — never the engine-off wait', () async {
+      'waits for verified transport — never claims ordinary recording', () async {
     final responses = parkedResponses()..['ATRV'] = '14.1V>';
     final transport = FakeObd2Transport(responses);
     final svc = Obd2Service(transport);
@@ -182,7 +183,9 @@ void main() {
     expect(ctl.dropReason, isNot(TripDropReason.engineOff),
         reason: 'an alternator at 14 V is a running engine whatever the '
             'bus says — the silent verdict is the livelock, not a parked car');
-    expect(ctl.currentState, TripRecordingControllerState.recording);
+    expect(ctl.currentState, TripRecordingControllerState.pausedDueToDrop);
+    expect(sent(transport, '01A6'), 0);
+    expect(sent(transport, '0902'), 0);
     await ctl.stop();
   });
 

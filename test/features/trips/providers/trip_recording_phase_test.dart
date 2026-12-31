@@ -77,18 +77,19 @@ void main() {
       if (_isActive(e.key)) continue;
       for (final to in e.value.where(_isActive)) {
         expect(
-          {TripRecordingPhase.recording, TripRecordingPhase.pausedDueToDrop},
+          {TripRecordingPhase.recording, TripRecordingPhase.pausedDueToDrop,
+            TripRecordingPhase.degradedGpsOnly},
           contains(to),
           reason: '${e.key.name}→${to.name}: an inactive phase becomes '
               'active only by starting, or by restoring a killed trip',
         );
       }
     }
-    // The restore edge is idle-only: nothing else hands back a dead trip.
-    for (final e in kTripRecordingTransitions.entries) {
-      if (_isActive(e.key) || e.key == TripRecordingPhase.idle) continue;
-      expect(e.value, isNot(contains(TripRecordingPhase.pausedDueToDrop)),
-          reason: e.key.name);
+    // A cold restore, failed recovery save, or silent-bus start can hand
+    // back a paused trip. It must remain stoppable and never start anew.
+    for (final from in [TripRecordingPhase.idle, TripRecordingPhase.connecting,
+      TripRecordingPhase.saving, TripRecordingPhase.finished]) {
+      expect(kTripRecordingTransitions[from], contains(TripRecordingPhase.pausedDueToDrop));
     }
   });
 

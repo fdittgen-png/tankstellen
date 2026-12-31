@@ -65,12 +65,7 @@ extension DroppedSessionEngineOff on DroppedSessionManager {
   /// has been parked with the engine off long enough: the same finalise
   /// path the grace window uses, attributed as a parked stop.
   Future<void> finaliseParked() async {
-    if (_host.stopped) return;
-    await stopReconnectScanner();
-    _note(RecordingSessionEventKind.ended, 'engineOffParked');
-    await _repos.finaliseToHistory(_host, dropReason: _dropReason?.name);
-    _host.finalise(); // #4068 — one terminal transition, shared
-    _host.emitState();
+    await _finaliseOnce('engineOffParked');
   }
 
   /// #2565 — enter GPS-only degraded recording: OBD2 is gone but GPS is

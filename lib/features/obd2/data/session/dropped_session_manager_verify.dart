@@ -23,7 +23,6 @@ extension DroppedSessionVerify on DroppedSessionManager {
     _note(RecordingSessionEventKind.recoveryVerifying,
         'link adopted — waiting up to ${window.inSeconds}s for engine data');
     _host.resetDropDetector();
-    clearPausedTripRow();
     _host.resumeScheduler();
     if (!_host.paused && !_host.stopped) _host.startScheduler();
     _host.emitState();
@@ -31,13 +30,21 @@ extension DroppedSessionVerify on DroppedSessionManager {
 
   /// A fresh engine parse (called on every parse; cheap when idle).
   void onEngineData() {
-    if (!_verifier.verify() || _host.stopped || !_host.degradedGpsOnly) {
+    if (_host.stopped) return;
+    if (!_verifier.verify()) {
+      if (!_host.degradedGpsOnly && !_host.pausedDueToDrop &&
+          !_silentlyReconnecting && _dropReason != null) {
+        _dropReason = null;
+        clearPausedTripRow();
+      }
       return;
     }
+    if (!_host.degradedGpsOnly) return;
     _host.degradedGpsOnly = false;
     _note(RecordingSessionEventKind.leftDegraded, 'engine data verified');
     _recoveryExhausted = false; // #4386 — a verified parse clears it
     _dropReason = null;
+    clearPausedTripRow();
     _host.resetDropDetector();
     _trace(AutoRecordEventKind.silentReconnectSucceeded);
     _host.emitState();

@@ -40,6 +40,9 @@ class _DroppedSessionHostAdapter implements DroppedSessionHost {
   @override
   void disconnectDroppedService() {
     final svc = _c._service;
+    _c._needsReattach = true;
+    _c._awaitingFreshEngineData = true;
+    ++_c._serviceGeneration;
     // #3776 (Epic #3775) — a supervisor-owned link is NEVER closed by
     // the trip layer: the deliberate close is suppressed from the drop
     // signal, so the owner would keep believing a dead socket is ready

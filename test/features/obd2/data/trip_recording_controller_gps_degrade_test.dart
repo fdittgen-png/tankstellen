@@ -54,6 +54,13 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
+          '0100': '41 00 FF FF FF FF>',
+          '0120': '41 20 FF FF FF FF>',
+          '0140': '41 40 FF FF FF FF>',
+          '0160': '41 60 FF FF FF FF>',
+          '0180': '41 80 FF FF FF FF>',
+          '01A0': '41 A0 FF FF FF FF>',
+          '01C0': '41 C0 FF FF FF FE>',
           '01A6': 'NO DATA>',
         };
 
@@ -192,6 +199,7 @@ void main() {
       // production flow — the link supervisor's reattach → `replaceService`).
       final liveTransport = FakeObd2Transport({
         ...initResponses(),
+        '0100': '41 00 BE 3F A8 13>',
         '010D': '41 0D 32>', // 50 km/h
         '010C': '41 0C 0E A6>', // ~937 rpm
       });
@@ -254,6 +262,7 @@ void main() {
       // link: the ELM chip answers on its own, the vehicle bus does not.
       final adapterOnly = FakeObd2Transport({
         ...initResponses(),
+        '0100': 'NO DATA>',
         'ATRV': '12.6V>',
         '010D': 'NO DATA>',
         '010C': 'NO DATA>',
@@ -386,6 +395,7 @@ void main() {
 
       final live = FakeObd2Transport({
         ...initResponses(),
+        '0100': '41 00 BE 3F A8 13>',
         '010D': '41 0D 32>',
         '010C': '41 0C 0E A6>',
       });
