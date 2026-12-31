@@ -199,6 +199,12 @@ void main() {
     expect(find.byKey(const Key('gpsDegradedBanner')), findsOneWidget);
     await checkToolbar();
 
+    expect(find.byKey(const Key('obd2AutoResetPending')), findsOneWidget);
+    fake.setPhase(TripRecordingPhase.degradedGpsOnly, parked: true);
+    await tester.pump();
+    expect(find.byKey(const Key('parkedPromptPill')), findsOneWidget);
+    expect(find.byKey(const Key('obd2AutoResetPending'), skipOffstage: false), findsNothing);
+
     fake.setPhase(TripRecordingPhase.pausedDueToDrop, parked: true);
     await tester.pump();
     expect(find.byKey(const Key('obd2PauseBanner')), findsOneWidget);

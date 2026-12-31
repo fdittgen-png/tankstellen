@@ -158,6 +158,20 @@ void main() {
       expect(stop.onPressed, isNull);
     });
 
+    testWidgets('saving disables Pause, Stop and Reset', (tester) async {
+      await tester.pumpWidget(harness(stopping: true));
+      await tester.pumpAndSettle();
+      for (final key in ['tripPauseButton', 'tripStopButton']) {
+        expect(tester.widget<IconButton>(find.byKey(Key(key))).onPressed, isNull);
+      }
+      await openKebab(tester);
+      final reset = tester.widget<PopupMenuItem>(
+        find.byKey(const Key('tripResetConnectionButton')),
+      );
+      expect(reset.enabled, isFalse);
+      expect(fired, isEmpty);
+    });
+
     testWidgets('pin item reflects the pinned state (filled icon + Unpin '
         'semantics)', (tester) async {
       await tester.pumpWidget(harness(pinned: true));
