@@ -26,21 +26,36 @@ class HiveTripHistoryIndex {
   static HiveTripHistoryIndex of(LazyBox<String> box) =>
       _indices[box] ?? (throw StateError('Trip metadata is not ready'));
 
+  /// Rows are projected in batches of about this size: one isolate per trip
+  /// cost a spawn each, right after the first frame, and one batch for all
+  /// would hold every legacy row in memory at once.
+  static const _projectionBatchChars = 1 << 20;
+
   /// Reads only main rows, one at a time; legacy JSON projection runs off
-  /// the UI isolate. A failed open leaves the canonical encrypted file intact.
+  /// the UI isolate, batched. A failed open leaves the canonical encrypted file intact.
   static Future<void> prepare(LazyBox<String> box) =>
       _preparations[box] ??= _prepare(box);
 
   static Future<void> _prepare(LazyBox<String> box) async {
     final index = HiveTripHistoryIndex._(box);
-    for (final key in box.keys.whereType<String>().toList()) {
-      if (isMetadataKey(key)) {
-        final raw = await box.get(key);
-        if (raw != null) {
-          index._metadata[key] = await compute(_compactMetadata, raw);
-        }
-      }
+    final pending = <String, String>{};
+    var pendingChars = 0;
+    Future<void> project() async {
+      if (pending.isEmpty) return;
+      index._metadata.addAll(await compute(_compactAll, {...pending}));
+      pending.clear();
+      pendingChars = 0;
     }
+
+    for (final key in box.keys.whereType<String>().toList()) {
+      if (!isMetadataKey(key)) continue;
+      final raw = await box.get(key);
+      if (raw == null) continue;
+      pending[key] = raw;
+      pendingChars += raw.length;
+      if (pendingChars >= _projectionBatchChars) await project();
+    }
+    await project();
     index._metadata.removeWhere((key, _) => !box.containsKey(key));
     _indices[box] = index;
     _readiness.value++;
@@ -101,6 +116,9 @@ class HiveTripHistoryIndex {
     }
   }
 }
+
+Map<String, String> _compactAll(Map<String, String> rows) =>
+    rows.map((key, raw) => MapEntry(key, _compactMetadata(raw)));
 
 String _compactMetadata(String raw) {
   try {
