@@ -44,7 +44,6 @@ class RecordingStartCoordinator {
   /// post-connect callbacks stop touching a dead widget.
   bool _alive = true;
   TripRecording? _attemptNotifier;
-  ProviderContainer? _attemptContainer;
   int? _attemptGeneration;
   Obd2Service? _latestCandidate;
 
@@ -159,7 +158,6 @@ class RecordingStartCoordinator {
     // #3527 — resolve (and cache) the supervisor so the teardown guards
     // below can honour KEEP-LINK even when [maybePrewarm] never ran.
     _attemptNotifier = notifier;
-    _attemptContainer = ProviderScope.containerOf(ref.context, listen: false);
     _attemptGeneration = generation;
     _latestCandidate = null;
     final sup = _resolveSupervisor(ref);
@@ -363,18 +361,13 @@ class RecordingStartCoordinator {
     _alive = false;
     final generation = _attemptGeneration;
     final notifier = _attemptNotifier;
-    final container = _attemptContainer;
-    if (generation != null && notifier != null && container != null) {
+    if (generation != null && notifier != null) {
       // The host may be unmounting inside Flutter's inactive-element pass.
       // A synchronous publish here would notify already-defunct consumers.
       // Defer the guarded cancel; a replacement generation is unaffected.
-      scheduleMicrotask(() {
-        if (container.disposed || !container.exists(tripRecordingProvider) ||
-            !identical(container.read(tripRecordingProvider.notifier), notifier)) {
-          return;
-        }
-        notifier.cancelConnectAttempt(generation);
-      });
+      // The provider's guarded API also checks its own ref.mounted,
+      // so disposing the entire provider scope is safe.
+      scheduleMicrotask(() => notifier.cancelConnectAttempt(generation));
     }
     if (_prewarmConsumed) return;
     final svc = _prewarmedService;

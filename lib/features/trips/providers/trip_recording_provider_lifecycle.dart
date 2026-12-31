@@ -45,7 +45,7 @@ mixin _TripRecordingLifecycle
   bool ownsConnectGeneration(int generation) => generation == _connectGeneration;
 
   bool isCurrentConnectAttempt(int generation) =>
-      generation == _connectGeneration && state.isConnecting;
+      ref.mounted && generation == _connectGeneration && state.isConnecting;
 
   void setConnectAttemptStage(TripStartStage stage, int generation) {
     if (isCurrentConnectAttempt(generation)) setConnectStage(stage);
