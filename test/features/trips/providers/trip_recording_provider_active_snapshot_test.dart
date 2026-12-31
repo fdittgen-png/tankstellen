@@ -418,12 +418,13 @@ void main() {
       // behaviour is that the captured samples are not silently lost.
       notifier.resume();
 
-      // resume() is `void` and fires its salvage as an unawaited
-      // future — drain the microtask queue so the chained Hive
-      // writes (save → clearSnapshot) settle before we assert. A
-      // small real-time delay is necessary because Hive's internal
-      // write futures don't all chain off a single microtask.
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // Resume must claim the terminal save itself. The public Stop entry
+      // then joins that same in-flight future, rather than guessing how
+      // long Hive and badge callbacks may take on a busy CI worker.
+      expect(notifier.state.phase, TripRecordingPhase.saving);
+      final result = await notifier.stop();
+      expect(result.saveFailed, isFalse);
+      expect(result.entryId, snap.id);
 
       final historyRepo = TripHistoryRepository(box: historyBox);
       final entries = historyRepo.loadAll();

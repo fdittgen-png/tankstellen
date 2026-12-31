@@ -259,13 +259,15 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
-          '0100': '41 00 FF FF FF FF>',
-          '0120': '41 20 FF FF FF FF>',
-          '0140': '41 40 FF FF FF FF>',
-          '0160': '41 60 FF FF FF FF>',
-          '0180': '41 80 FF FF FF FF>',
-          '01A0': '41 A0 FF FF FF FF>',
-          '01C0': '41 C0 FF FF FF FE>',
+          // Advertise the PIDs this adapter actually answers, plus bitmap
+          // continuation bits. Advertising every rare precision PID would
+          // flood the test's deliberately small round-robin window.
+          '0100': '41 00 1E 1A 80 01>',
+          '0120': '41 20 00 02 00 01>',
+          '0140': '41 40 00 00 00 01>',
+          '0160': '41 60 00 00 00 01>',
+          '0180': '41 80 00 00 00 01>',
+          '01A0': '41 A0 04 00 00 00>',
           // Valid RPM: 41 0C 0E A6 → 939.5 rpm
           '010C': '41 0C 0E A6>',
           // Valid speed: 41 0D 32 → 50 km/h
@@ -324,13 +326,15 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
-          '0100': '41 00 FF FF FF FF>',
-          '0120': '41 20 FF FF FF FF>',
-          '0140': '41 40 FF FF FF FF>',
-          '0160': '41 60 FF FF FF FF>',
-          '0180': '41 80 FF FF FF FF>',
-          '01A0': '41 A0 FF FF FF FF>',
-          '01C0': '41 C0 FF FF FF FE>',
+          // Advertise the PIDs this adapter actually answers, plus bitmap
+          // continuation bits. Advertising every rare precision PID would
+          // flood the test's deliberately small round-robin window.
+          '0100': '41 00 1E 1A 80 01>',
+          '0120': '41 20 00 02 00 01>',
+          '0140': '41 40 00 00 00 01>',
+          '0160': '41 60 00 00 00 01>',
+          '0180': '41 80 00 00 00 01>',
+          '01A0': '41 A0 04 00 00 00>',
           '010C': '41 0C 0E A6>',
           '010D': '41 0D 32>',
           '0111': '41 11 40>',
@@ -377,13 +381,15 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
-          '0100': '41 00 FF FF FF FF>',
-          '0120': '41 20 FF FF FF FF>',
-          '0140': '41 40 FF FF FF FF>',
-          '0160': '41 60 FF FF FF FF>',
-          '0180': '41 80 FF FF FF FF>',
-          '01A0': '41 A0 FF FF FF FF>',
-          '01C0': '41 C0 FF FF FF FE>',
+          // Advertise the PIDs this adapter actually answers, plus bitmap
+          // continuation bits. Advertising every rare precision PID would
+          // flood the test's deliberately small round-robin window.
+          '0100': '41 00 1E 1A 80 01>',
+          '0120': '41 20 00 02 00 01>',
+          '0140': '41 40 00 00 00 01>',
+          '0160': '41 60 00 00 00 01>',
+          '0180': '41 80 00 00 00 01>',
+          '01A0': '41 A0 04 00 00 00>',
           '010C': '41 0C 0E A6>',
           '010D': '41 0D 32>',
           '0111': '41 11 40>',
@@ -445,13 +451,15 @@ void main() {
           'ATL0': 'OK>',
           'ATH0': 'OK>',
           'ATSP0': 'OK>',
-          '0100': '41 00 FF FF FF FF>',
-          '0120': '41 20 FF FF FF FF>',
-          '0140': '41 40 FF FF FF FF>',
-          '0160': '41 60 FF FF FF FF>',
-          '0180': '41 80 FF FF FF FF>',
-          '01A0': '41 A0 FF FF FF FF>',
-          '01C0': '41 C0 FF FF FF FE>',
+          // Advertise the PIDs this adapter actually answers, plus bitmap
+          // continuation bits. Advertising every rare precision PID would
+          // flood the test's deliberately small round-robin window.
+          '0100': '41 00 1E 1A 80 01>',
+          '0120': '41 20 00 02 00 01>',
+          '0140': '41 40 00 00 00 01>',
+          '0160': '41 60 00 00 00 01>',
+          '0180': '41 80 00 00 00 01>',
+          '01A0': '41 A0 04 00 00 00>',
           '010C': '41 0C 0E A6>', // 939.5 rpm
           '010D': '41 0D 32>', // 50 km/h
           '0111': '41 11 40>',
