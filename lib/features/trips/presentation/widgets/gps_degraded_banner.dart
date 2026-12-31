@@ -12,6 +12,7 @@ import '../../../../l10n/app_localizations.dart';
 import '../../../obd2/api.dart' show Obd2AutoReset, runObd2ConnectionReset;
 // `trip_recording_provider.dart` re-exports `TripRecordingPhase`.
 import '../../providers/trip_recording_provider.dart';
+import 'recording/recording_stop_action.dart';
 
 /// Lightweight banner shown when the OBD2 link drops mid-trip but GPS is
 /// still alive (#2565 — the GPS-DEGRADE half of the connection-resilience
@@ -50,7 +51,10 @@ import '../../providers/trip_recording_provider.dart';
 ///     hidden state is a true zero-size box, so it costs no layout when
 ///     idle. A real pause immediately supersedes visual recovery grace.
 class GpsDegradedBanner extends ConsumerStatefulWidget {
-  const GpsDegradedBanner({super.key});
+  const GpsDegradedBanner({super.key, this.allowReset = true});
+
+  /// False when this notice is offstage behind a parked/paused notice.
+  final bool allowReset;
 
   /// How long the link must stay degraded before the banner appears.
   /// A transient drop+reconnect inside this window never surfaces it.
@@ -151,6 +155,7 @@ class _GpsDegradedBannerState extends ConsumerState<GpsDegradedBanner> {
       tripRecordingProvider.select((s) => s.phase),
       (_, phase) => _onPhaseChanged(phase),
     );
+    final stopping = ref.watch(recordingStopBusyProvider);
     final degradedNow = ref.watch(
       tripRecordingProvider.select(
         (s) => s.phase == TripRecordingPhase.degradedGpsOnly,
@@ -189,7 +194,7 @@ class _GpsDegradedBannerState extends ConsumerState<GpsDegradedBanner> {
       opacity: _visible ? 1.0 : 0.0,
       child: _visible
           ? _pill(context,
-              degradedNow: degradedNow,
+              degradedNow: degradedNow && widget.allowReset && !stopping,
               passiveWaiting: passiveWaiting,
               awaitingEngine: awaitingEngine,
               recoveryExhausted: recoveryExhausted)

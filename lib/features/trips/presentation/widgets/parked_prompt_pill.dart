@@ -8,6 +8,7 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../obd2/api.dart';
 import '../../providers/trip_recording_provider.dart';
+import 'recording/recording_stop_action.dart';
 
 /// #3862 (Epic #3855) — "Engine off for N min — stop recording?"
 ///
@@ -28,6 +29,7 @@ class ParkedPromptPill extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final due = ref.watch(tripRecordingProvider.select((s) => s.parkedPromptDue));
     if (!due) return const SizedBox.shrink();
+    final stopping = ref.watch(recordingStopBusyProvider);
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final minutes = TripRecordingController.parkedPromptAfter.inMinutes;
@@ -73,7 +75,7 @@ class ParkedPromptPill extends ConsumerWidget {
                       tapTargetSize: MaterialTapTargetSize.padded,
                       foregroundColor: theme.colorScheme.onTertiaryContainer,
                     ),
-                    onPressed: () => ref
+                    onPressed: stopping ? null : () => ref
                         .read(tripRecordingProvider.notifier)
                         .dismissParkedPrompt(),
                     child: Text(l.obd2ParkedPromptKeep),
@@ -84,8 +86,7 @@ class ParkedPromptPill extends ConsumerWidget {
                       minimumSize: const Size(48, 48),
                       tapTargetSize: MaterialTapTargetSize.padded,
                     ),
-                    onPressed: () =>
-                        ref.read(tripRecordingProvider.notifier).stop(),
+                    onPressed: stopping ? null : () => runRecordingStop(context, ref),
                     child: Text(l.obd2ParkedPromptStop),
                   ),
                 ],

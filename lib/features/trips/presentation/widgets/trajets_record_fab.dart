@@ -103,7 +103,14 @@ class _TrajetsRecordFabState extends ConsumerState<TrajetsRecordFab> {
     // Maps (which makes the onUserLeaveHint auto-PiP — concern 4 — fire
     // reliably). Previously the connect blocked here and the screen only
     // pushed after connect+prime completed.
-    notifier.enterConnecting();
+    final generation = notifier.enterConnecting();
+    if (generation == null) {
+      final latest = ref.read(tripRecordingProvider);
+      if (latest.isActive || latest.isConnecting || latest.isSaving) {
+        await _openRecordingRoute();
+      }
+      return;
+    }
     // Fire the connect concurrently — do NOT await before pushing, or
     // the screen wouldn't open until the connect finished (the old
     // behaviour). The coordinator owns its own error surfacing + teardown.
@@ -111,6 +118,7 @@ class _TrajetsRecordFabState extends ConsumerState<TrajetsRecordFab> {
       _starter.connectAndStart(
         ref,
         notifier: notifier,
+        generation: generation,
         isMounted: () => mounted,
         openPicker: () {
           // #1188 — silent `connectByMac` fast path for a paired adapter;
@@ -162,23 +170,42 @@ class _TrajetsRecordFabState extends ConsumerState<TrajetsRecordFab> {
     final isSaving = ref.watch(
       tripRecordingProvider.select((s) => s.isSaving),
     );
+    final label = isConnecting
+        ? l.tripStartProgressConnectingAdapter
+        : isSaving
+            ? l.tripRecordingSavingTitle
+            : isRecordingActive
+                ? l.trajetsResumeRecordingButton
+                : l.trajetsStartRecordingButton;
+    final icon = Icon(
+      isRecordingActive || isConnecting || isSaving
+          ? Icons.visibility
+          : Icons.fiber_manual_record,
+    );
+    final width = MediaQuery.sizeOf(context).width;
+    final narrow = width < 360 ||
+        MediaQuery.textScalerOf(context).scale(14) > 18;
+    // At large accessibility text sizes the fixed-height extended FAB
+    // cannot safely fit a long translation. Keep its full semantic label
+    // and a large icon target rather than squeezing/clipping the words.
+    if (narrow) {
+      return FloatingActionButton(
+        key: const Key('trajets_start_recording_button'),
+        onPressed: _onStartRecording,
+        tooltip: label,
+        child: icon,
+      );
+    }
     return FloatingActionButton.extended(
       key: const Key('trajets_start_recording_button'),
       onPressed: _onStartRecording,
-      icon: Icon(
-        isRecordingActive || isConnecting || isSaving
-            ? Icons.visibility
-            : Icons.fiber_manual_record,
-      ),
-      label: Text(
-        isConnecting
-            ? (l.tripStartProgressConnectingAdapter)
-            : isSaving
-            ? (l.tripRecordingSavingTitle)
-            : isRecordingActive
-            ? (l.trajetsResumeRecordingButton)
-            : (l.trajetsStartRecordingButton),
+      tooltip: label,
+      icon: icon,
+      label: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: width * 0.6),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
     );
+
   }
 }

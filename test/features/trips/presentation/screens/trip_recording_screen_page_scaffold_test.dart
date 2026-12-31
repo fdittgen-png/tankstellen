@@ -205,5 +205,34 @@ void main() {
       expect(find.byType(TripRecordingScreen), findsNothing);
     });
 
+    for (final phase in [TripRecordingPhase.connecting,
+      TripRecordingPhase.degradedGpsOnly, TripRecordingPhase.saving]) {
+      testWidgets('French 2x FAB remains reachable: $phase', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(384, 824);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        await pumpApp(tester, MediaQuery(
+          data: const MediaQueryData(size: Size(384, 824),
+            textScaler: TextScaler.linear(2)),
+          child: const TrajetsRecordFab(),
+        ), locale: const Locale('fr'), settle: false, overrides: [
+          tripRecordingProvider.overrideWith(() => _FakeTripRecording(
+            TripRecordingState(phase: phase),
+          )),
+          featureFlagsProvider.overrideWith(_GpsOnlyFlags.new),
+          shellBarHiddenProvider.overrideWith(_HiddenShellBar.new),
+        ]);
+        await tester.pump();
+        final fab = find.byKey(const Key('trajets_start_recording_button'));
+        expect(fab, findsOneWidget);
+        final rect = tester.getRect(fab);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(384));
+        expect(rect.height, greaterThanOrEqualTo(48));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
   });
 }

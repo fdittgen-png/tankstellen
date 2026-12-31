@@ -59,70 +59,39 @@ mixin _TripRecordingEventHandlers on ConsumerState<TripRecordingScreen> {
     }
     if (!current.isActive) return;
     setState(() => _stopping = true);
-    // #1458 phase 2 — hide the unpinned-recording warning if it is still
-    // up: it is about an in-progress recording, and this one is over.
-    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-    final StoppedTripResult result;
     try {
-      result = await ref.read(tripRecordingProvider.notifier).stop();
-    } catch (e, st) {
-      // A failing stop must not leave the UI permanently disabled or
-      // claim the trip was saved. Preserve the controller state so the
-      // driver can retry or leave the form without discarding history.
-      log.warn('TripRecordingScreen stop failed',
-          error: e, stack: st, layer: ErrorLayer.ui);
-      if (!mounted) return;
-      setState(() => _stopping = false);
-      SnackBarHelper.showError(
+      await runRecordingStop(
         context,
-        AppLocalizations.of(context).errorUnknown,
+        ref,
+        onStopped: (result) async {
+          if (!mounted) return;
+          if (_pin.isPinned) await _pin.disable();
+          if (!mounted) return;
+          _pin.clearPinned();
+          // A new session must not be reset by a completed old stop.
+          final current = ref.read(tripRecordingProvider);
+          if (current.phase == TripRecordingPhase.finished) {
+            ref.read(tripRecordingProvider.notifier).reset();
+          }
+          final entryId = result.entryId;
+          leaveRecordingRoute(
+            context,
+            entryId == null
+                ? null
+                : TripSaveResult(entryId: entryId, summary: result.summary),
+          );
+        },
       );
-      return;
+    } finally {
+      if (mounted) setState(() => _stopping = false);
     }
-    if (!mounted) return;
-    // #891 — auto-release the wake lock even if the user forgot to unpin.
-    if (_pin.isPinned) {
-      await _pin.disable();
-      if (!mounted) return;
-    }
-
-    // Captured BEFORE the pop: the messenger and every string/handle the
-    // snackbar needs must outlive this screen's context (SnackBarHelper
-    // contract — the screen is about to be gone).
-    final l = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final notifier = ref.read(tripRecordingProvider.notifier);
-    final repo = ref.read(tripHistoryRepositoryProvider);
-    final historyList = ref.read(tripHistoryListProvider.notifier);
-    final retrySave = ref.read(pendingTripSaveRetryProvider); // #4378
-    final entryId = result.entryId; // #4328 — null when nothing was saved
-
-    setState(() {
-      _stopping = false;
-      _pin.clearPinned();
-    });
-    notifier.reset();
-    leaveRecordingRoute(
-      context,
-      entryId == null
-          ? null
-          : TripSaveResult(entryId: entryId, summary: result.summary),
-    );
-
-    messenger?.hideCurrentSnackBar();
-    // #2509 / #3582 / #4378 — what the stop tells the user about this
-    // trip's persistence, in one place ([tripStopSnackBar]).
-    messenger?.showSnackBar(tripStopSnackBar(
-      l,
-      result: result,
-      repo: repo,
-      onRetry: retrySave,
-      onRetried: historyList.refresh,
-    ));
   }
 
   void _togglePause() {
     final state = ref.read(tripRecordingProvider);
+    if (_stopping || ref.read(recordingStopBusyProvider) || !state.isActive) {
+      return;
+    }
     final notifier = ref.read(tripRecordingProvider.notifier);
     if (state.phase == TripRecordingPhase.paused ||
         state.phase == TripRecordingPhase.pausedDueToDrop) {

@@ -70,10 +70,11 @@ void main() {
     final coordinator = RecordingStartCoordinator();
     final h = await pump(tester, sup: sup);
     final errors = <Object>[];
-    h.notifier.enterConnecting();
+    final generation1 = h.notifier.enterConnecting()!;
     await coordinator.connectAndStart(
       h.ref,
       notifier: h.notifier,
+      generation: generation1,
       openPicker: () async => fail('a live supervised link needs no picker'),
       onConnectionError: errors.add,
       isMounted: () => true,
@@ -108,10 +109,11 @@ void main() {
     final coordinator = RecordingStartCoordinator();
     final h = await pump(tester, sup: sup);
     final errors = <Object>[];
-    h.notifier.enterConnecting();
+    final generation2 = h.notifier.enterConnecting()!;
     await coordinator.connectAndStart(
       h.ref,
       notifier: h.notifier,
+      generation: generation2,
       openPicker: () async => fail('a live supervised link needs no picker'),
       onConnectionError: errors.add,
       isMounted: () => true,

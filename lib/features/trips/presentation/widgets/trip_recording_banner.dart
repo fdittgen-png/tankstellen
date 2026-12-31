@@ -243,7 +243,9 @@ class TripRecordingBanner extends ConsumerWidget {
                         ),
                         Offstage(
                           offstage: paused || state.parkedPromptDue,
-                          child: const GpsDegradedBanner(),
+                          child: GpsDegradedBanner(
+                            allowReset: !paused && !state.parkedPromptDue,
+                          ),
                         ),
                       ],
                     ),

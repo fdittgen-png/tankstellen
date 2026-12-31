@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -74,10 +76,11 @@ void main() {
     await withRef(tester, _SpyTripRecording.new, (ref, notifier) async {
       recording = notifier;
       // Mirror the live path: the screen is already in its connecting phase.
-      notifier.enterConnecting();
+      final generation1 = notifier.enterConnecting()!;
       await coordinator.connectAndStart(
         ref,
         notifier: notifier,
+        generation: generation1,
         openPicker: () async => service,
         onConnectionError: errors.add,
         isMounted: () => true,
@@ -115,10 +118,11 @@ void main() {
 
     await withRef(tester, _SpyTripRecording.new, (ref, notifier) async {
       recording = notifier;
-      notifier.enterConnecting();
+      final generation2 = notifier.enterConnecting()!;
       await coordinator.connectAndStart(
         ref,
         notifier: notifier,
+        generation: generation2,
         openPicker: () async => service,
         onConnectionError: errors.add,
         isMounted: () => true,
@@ -148,10 +152,11 @@ void main() {
 
     await withRef(tester, _SpyTripRecording.new, (ref, notifier) async {
       recording = notifier;
-      notifier.enterConnecting();
+      final generation3 = notifier.enterConnecting()!;
       await coordinator.connectAndStart(
         ref,
         notifier: notifier,
+        generation: generation3,
         openPicker: () async => service,
         onConnectionError: errors.add,
         isMounted: () => true,
@@ -188,10 +193,11 @@ void main() {
 
     await withRef(tester, _SpyTripRecording.new, (ref, notifier) async {
       recording = notifier;
-      notifier.enterConnecting();
+      final generation4 = notifier.enterConnecting()!;
       await coordinator.connectAndStart(
         ref,
         notifier: notifier,
+        generation: generation4,
         openPicker: () async => service,
         onConnectionError: errors.add,
         isMounted: () => true,
@@ -222,10 +228,11 @@ void main() {
 
     await withRef(tester, _SpyTripRecording.new, (ref, notifier) async {
       recording = notifier;
-      notifier.enterConnecting();
+      final generation5 = notifier.enterConnecting()!;
       await coordinator.connectAndStart(
         ref,
         notifier: notifier,
+        generation: generation5,
         openPicker: () async => service,
         onConnectionError: errors.add,
         isMounted: () => true,
@@ -252,10 +259,11 @@ void main() {
 
     await withRef(tester, _SpyTripRecording.new, (ref, notifier) async {
       recording = notifier;
-      notifier.enterConnecting();
+      final generation6 = notifier.enterConnecting()!;
       await coordinator.connectAndStart(
         ref,
         notifier: notifier,
+        generation: generation6,
         // Simulate the user tapping Cancel mid-connect: the session leaves the
         // connecting phase just before the link comes up.
         openPicker: () async {
@@ -273,6 +281,63 @@ void main() {
     expect(service.disconnectCallCount, 1,
         reason: 'the orphaned link must be torn down');
   });
+
+  for (final oldFails in [false, true]) {
+    testWidgets('Cancel A then start B: stale picker ${oldFails ? 'error' : 'success'} cannot affect B',
+        (tester) async {
+      final oldService = _FakeObd2Service(
+        busAnswered: true,
+        busProbe: Obd2BusProbeResult.answered,
+      );
+      final freshService = _FakeObd2Service(
+        busAnswered: true,
+        busProbe: Obd2BusProbeResult.answered,
+      );
+      final coordinator = RecordingStartCoordinator();
+      final errors = <Object>[];
+      await withRef(tester, _SpyTripRecording.new, (ref, notifier) async {
+        final oldPicker = Completer<Obd2Service?>();
+        final freshPicker = Completer<Obd2Service?>();
+        final a = notifier.enterConnecting()!;
+        final first = coordinator.connectAndStart(
+          ref,
+          notifier: notifier,
+          generation: a,
+          openPicker: () => oldPicker.future,
+          onConnectionError: errors.add,
+          isMounted: () => true,
+        );
+        notifier.cancelConnecting();
+        final b = notifier.enterConnecting()!;
+        final second = coordinator.connectAndStart(
+          ref,
+          notifier: notifier,
+          generation: b,
+          openPicker: () => freshPicker.future,
+          onConnectionError: errors.add,
+          isMounted: () => true,
+        );
+
+        if (oldFails) {
+          oldPicker.completeError(StateError('cancelled attempt failed late'));
+        } else {
+          oldPicker.complete(oldService);
+        }
+        await first;
+        expect(notifier.isCurrentConnectAttempt(b), isTrue);
+        expect(notifier.startCallCount, 0);
+        expect(errors, isEmpty);
+        if (!oldFails) expect(oldService.disconnectCallCount, 1);
+
+        freshPicker.complete(freshService);
+        await second;
+        expect(notifier.startCallCount, 1);
+        expect(notifier.lastStartedService, same(freshService));
+        expect(errors, isEmpty);
+      });
+      coordinator.dispose();
+    });
+  }
 
   testWidgets(
       '#3571 — a REUSED supervisor link that stays silent after the re-probe '
@@ -324,10 +389,11 @@ void main() {
       ),
     );
 
-    recording.enterConnecting();
+    final generation7 = recording.enterConnecting()!;
     await coordinator.connectAndStart(
       capturedRef,
       notifier: recording,
+      generation: generation7,
       openPicker: () async => husk,
       onConnectionError: errors.add,
       isMounted: () => true,

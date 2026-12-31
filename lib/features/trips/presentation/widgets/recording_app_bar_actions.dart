@@ -96,7 +96,7 @@ class RecordingAppBarActions extends StatelessWidget {
           key: const Key('tripPauseButton'),
           icon: Icon(isPaused ? Icons.play_arrow : Icons.pause),
           tooltip: isPaused ? (l.tripResume) : (l.tripPause),
-          onPressed: isActive ? onTogglePause : null,
+          onPressed: isActive && !stopping ? onTogglePause : null,
         ),
         IconButton(
           key: const Key('tripStopButton'),
@@ -149,6 +149,7 @@ class RecordingAppBarActions extends StatelessWidget {
             PopupMenuItem<_RecordingOverflowAction>(
               key: const Key('tripResetConnectionButton'),
               value: _RecordingOverflowAction.resetLink,
+              enabled: !stopping && (isActive || isConnecting),
               child: _MenuRow(
                 icon: Icons.restart_alt,
                 label: l.obd2ResetConnection,

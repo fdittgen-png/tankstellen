@@ -209,14 +209,20 @@ mixin _TripRecordingBuild on _TripRecordingEventHandlers {
                   isConnecting: state.isConnecting,
                   isPaused: state.phase == TripRecordingPhase.paused ||
                       state.phase == TripRecordingPhase.pausedDueToDrop,
-                  stopping: _stopping,
+                  stopping: _stopping || ref.watch(recordingStopBusyProvider),
                   onTogglePin: _pin.toggle,
                   onShowPinHelp: _showPinHelp,
                   onEnterPip: () => _pip.enterPip(),
                   onTogglePause: _togglePause,
                   onStop: _onStop,
                   // #3678 — shared reset run (guarded, honest snackbar).
-                  onResetConnection: () => runObd2ConnectionReset(context, ref),
+                  onResetConnection: () {
+                    final current = ref.read(tripRecordingProvider);
+                    if (!_stopping && !ref.read(recordingStopBusyProvider) &&
+                        (current.isActive || current.isConnecting)) {
+                      runObd2ConnectionReset(context, ref);
+                    }
+                  },
                 ),
               ],
         bodyPadding: EdgeInsets.zero,

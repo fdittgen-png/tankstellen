@@ -22,6 +22,7 @@ void main() {
     bool pinned = false,
     bool pipSupported = true,
     bool isActive = true,
+    bool isConnecting = false,
     bool isPaused = false,
     bool stopping = false,
   }) {
@@ -41,6 +42,7 @@ void main() {
               pinned: pinned,
               pipSupported: pipSupported,
               isActive: isActive,
+              isConnecting: isConnecting,
               isPaused: isPaused,
               stopping: stopping,
               onTogglePin: () => fired.add('pin'),
@@ -178,7 +180,7 @@ void main() {
     testWidgets('Reset-connection item (#3678) lives in the kebab and '
         'fires — including while CONNECTING (isActive false), the hung '
         'start it exists for', (tester) async {
-      await tester.pumpWidget(harness(isActive: false));
+      await tester.pumpWidget(harness(isActive: false, isConnecting: true));
       await openKebab(tester);
 
       final reset = find.byKey(const Key('tripResetConnectionButton'));

@@ -95,10 +95,11 @@ void main() {
     expect(s1.disconnectCallCount, 1, reason: 'the owner closed s1');
 
     final errors = <Object>[];
-    h.notifier.enterConnecting();
+    final generation1 = h.notifier.enterConnecting()!;
     await coordinator.connectAndStart(
       h.ref,
       notifier: h.notifier,
+      generation: generation1,
       openPicker: () async => fail('a live supervised link needs no picker'),
       onConnectionError: errors.add,
       isMounted: () => true,
@@ -137,10 +138,11 @@ void main() {
 
     var pickerOpened = 0;
     final errors = <Object>[];
-    h.notifier.enterConnecting();
+    final generation2 = h.notifier.enterConnecting()!;
     await coordinator.connectAndStart(
       h.ref,
       notifier: h.notifier,
+      generation: generation2,
       openPicker: () async {
         pickerOpened++;
         return s3;
@@ -174,10 +176,11 @@ void main() {
     await tester.pump();
 
     // Trip 1 — the pre-warm IS the live link: start on s1 (unchanged).
-    h.notifier.enterConnecting();
+    final generation3 = h.notifier.enterConnecting()!;
     await coordinator.connectAndStart(
       h.ref,
       notifier: h.notifier,
+      generation: generation3,
       openPicker: () async => fail('trip 1 has a live pre-warm'),
       onConnectionError: (_) {},
       isMounted: () => true,
@@ -191,10 +194,11 @@ void main() {
     expect(identical(sup.service, s2), isTrue);
 
     // Trip 2 — must follow the owner, not the snapshot consumed by trip 1.
-    h.notifier.enterConnecting();
+    final generation4 = h.notifier.enterConnecting()!;
     await coordinator.connectAndStart(
       h.ref,
       notifier: h.notifier,
+      generation: generation4,
       openPicker: () async => fail('a live supervised link needs no picker'),
       onConnectionError: (_) {},
       isMounted: () => true,

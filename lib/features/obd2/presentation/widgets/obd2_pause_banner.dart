@@ -51,6 +51,10 @@ class Obd2PauseBanner extends ConsumerWidget {
       tripRecordingProvider.select((s) => s.dropReason),
     );
 
+    final stopping = ref.watch(recordingStopBusyProvider);
+    final recoveryExhausted = ref.watch(
+      tripRecordingProvider.select((s) => s.recoveryExhausted),
+    );
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final isSilentFailure = dropReason == TripDropReason.silentFailure;
@@ -105,8 +109,7 @@ class Obd2PauseBanner extends ConsumerWidget {
                       minimumSize: const Size(48, 48),
                       tapTargetSize: MaterialTapTargetSize.padded,
                     ),
-                    onPressed: () =>
-                        ref.read(tripRecordingProvider.notifier).stop(),
+                    onPressed: stopping ? null : () => runRecordingStop(context, ref),
                     child: Text(l.obd2PauseBannerEnd),
                   ),
                   // #3781 (Epic #3775) — the reset, reachable exactly
@@ -133,7 +136,8 @@ class Obd2PauseBanner extends ConsumerWidget {
                         tapTargetSize: MaterialTapTargetSize.padded,
                         foregroundColor: theme.colorScheme.onErrorContainer,
                       ),
-                      onPressed: () => runObd2ConnectionReset(context, ref),
+                      onPressed: stopping ? null :
+                          () => runObd2ConnectionReset(context, ref),
                       child: Text(l.obd2ResetConnection),
                     ),
                   TextButton(
@@ -143,7 +147,7 @@ class Obd2PauseBanner extends ConsumerWidget {
                       tapTargetSize: MaterialTapTargetSize.padded,
                       foregroundColor: theme.colorScheme.onErrorContainer,
                     ),
-                    onPressed: () =>
+                    onPressed: stopping ? null : () =>
                         ref.read(tripRecordingProvider.notifier).resume(),
                     child: Text(l.obd2PauseBannerResume),
                   ),
@@ -155,7 +159,7 @@ class Obd2PauseBanner extends ConsumerWidget {
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: Obd2AutoReset(
-                  armed: !carAsleep,
+                  armed: !carAsleep && !recoveryExhausted && !stopping,
                   foreground: theme.colorScheme.onErrorContainer,
                 ),
               ),
