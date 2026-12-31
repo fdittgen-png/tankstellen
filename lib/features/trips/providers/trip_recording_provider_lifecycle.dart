@@ -25,9 +25,12 @@ mixin _TripRecordingLifecycle
   ///
   /// No-op when a trip is already active or another start is in
   /// progress — the caller falls through to its already-active branch.
-  void enterConnecting({String? vehicleId}) {
+  int? enterConnecting({String? vehicleId}) {
     if (state.isActive || _startInProgress || _stopInFlight != null ||
-        state.isConnecting) return;
+        state.isConnecting) {
+      return null;
+    }
+    final generation = ++_connectGeneration;
     _lastTrip.begin(
       vehicleId: vehicleId ?? _tryReadActiveVehicle()?.id,
       startedAt: DateTime.now(),
@@ -36,6 +39,20 @@ mixin _TripRecordingLifecycle
       phase: TripRecordingPhase.connecting,
       connectStage: TripStartStage.connectingAdapter,
     ), 'enterConnecting');
+    return generation;
+  }
+
+  bool ownsConnectGeneration(int generation) => generation == _connectGeneration;
+
+  bool isCurrentConnectAttempt(int generation) =>
+      generation == _connectGeneration && state.isConnecting;
+
+  void setConnectAttemptStage(TripStartStage stage, int generation) {
+    if (isCurrentConnectAttempt(generation)) setConnectStage(stage);
+  }
+
+  void cancelConnectAttempt(int generation) {
+    if (isCurrentConnectAttempt(generation)) cancelConnecting();
   }
 
   /// #2274 concern 2 — advance the inline connect progress shown on the
@@ -62,7 +79,9 @@ mixin _TripRecordingLifecycle
   /// trip has gone active.
   void cancelConnecting() {
     if (state.phase != TripRecordingPhase.connecting) return;
+    ++_connectGeneration; // invalidates all older coordinator completions
     _publish(const TripRecordingState(), 'cancelConnecting');
+    if (_startInProgress && _pipelineSlot.pipeline != null) unawaited(stop());
   }
 
   void pause() {
@@ -106,7 +125,7 @@ mixin _TripRecordingLifecycle
     // snapshot into trip history so the partial drive is preserved.
     if (_activeSnapshot != null &&
         state.phase == TripRecordingPhase.pausedDueToDrop) {
-      unawaited(_finalizeRecoveredSnapshot());
+      unawaited(stop());
     }
   }
 

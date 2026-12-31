@@ -111,6 +111,7 @@ const Map<TripRecordingPhase, Set<TripRecordingPhase>>
   TripRecordingPhase.connecting: {
     TripRecordingPhase.recording,
     TripRecordingPhase.degradedGpsOnly,
+    TripRecordingPhase.pausedDueToDrop,
     TripRecordingPhase.idle,
   },
   TripRecordingPhase.recording: {

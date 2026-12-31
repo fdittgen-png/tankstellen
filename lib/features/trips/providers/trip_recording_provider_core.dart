@@ -18,6 +18,7 @@ mixin _TripRecordingCore on _$TripRecording {
   // is set synchronously at the top of `start()` — before any await —
   // so the second call is rejected.
   bool _startInProgress = false;
+  int _connectGeneration = 0;
 
   /// #4162 — every state write goes through [_publish], which asks the
   /// phase gate whether the change is a documented transition. #4311 — a

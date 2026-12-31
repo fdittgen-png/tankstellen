@@ -58,11 +58,8 @@ mixin _TripRecordingPersist
     // kind the row's evidence names (see recoveredTripKind).
     final summary = recoveredTripSummary(snapshot);
 
-    // Transition state synchronously so the recording screen flips to
-    // the summary view immediately — even if the Hive writes below
-    // race against provider disposal in a test harness.
-    _publish(state.copyWith(phase: TripRecordingPhase.finished),
-        'finalise recovered');
+    _publish(state.copyWith(phase: TripRecordingPhase.saving,
+        saveStage: TripSaveStage.savingToHistory), 'finalise recovered: saving');
 
     var saved = false;
     try {
@@ -77,6 +74,7 @@ mixin _TripRecordingPersist
       odometerStartKm: snapshot.odometerStartKm,
       odometerLatestKm: snapshot.odometerLatestKm,
       entryId: saved ? snapshot.id : null,
+      saveFailed: !saved,
     );
 
     // Clear the snapshot BEFORE the best-effort observer-refresh and
@@ -85,7 +83,7 @@ mixin _TripRecordingPersist
     // throw or race against provider disposal in a test harness.
     // #4328 — and ONLY once the trip is in history: after a failed
     // write the WAL row is the trip, for the next launch to hand back.
-    if (saved) await _clearActiveSnapshot();
+    if (saved) await _clearActiveSnapshot(expectedId: snapshot.id);
 
     try {
       deps.historyList?.refresh();
@@ -96,7 +94,7 @@ mixin _TripRecordingPersist
     // Mirror the auto-record badge bookkeeping the regular
     // `_saveToHistory` path applies — a recovered auto-trip is still
     // an "unseen" trip the user should see in the launcher.
-    if (deps.badge != null) {
+    if (saved && deps.badge != null) {
       try {
         final badge = await deps.badge!;
         await badge.increment();
@@ -105,6 +103,8 @@ mixin _TripRecordingPersist
       }
     }
 
+    _publish(state.copyWith(phase: TripRecordingPhase.finished, clearSaveStage: true),
+        'finalise recovered');
     return result;
   }
 

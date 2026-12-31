@@ -25,11 +25,15 @@ extension DroppedSessionReattach on DroppedSessionManager {
     // #2767 — re-emit on the active→passive switch so the UI can swap to the
     // calmer "passive-waiting" copy. Wired here (not via the factory
     // signature) so the `(mac, onReconnect)` factory contract stays untouched.
-    scanner.onPassiveWait = _onScannerPassiveWait;
+    scanner.onPassiveWait = () {
+      if (generation == _scannerGeneration) _onScannerPassiveWait();
+    };
     // #4385 — what the ONE owner is doing reaches the journal and the
     // banner. Wired here for the same reason as the line above: the
     // `(mac, onReconnect)` factory contract stays untouched.
-    scanner.onOwnerState = _onOwnerState;
+    scanner.onOwnerState = (state, detail) {
+      if (generation == _scannerGeneration) _onOwnerState(state, detail);
+    };
     // #3915 — the source consults the cycle breaker before every fire
     // and reports each adoption back to it.
     scanner.adoptionGate = _adoptionGate;
@@ -100,6 +104,14 @@ extension DroppedSessionReattach on DroppedSessionManager {
     cancelGrace();
     _host.pausedDueToDrop = false;
     _enterDegradedGpsOnly(reason);
+  }
+
+  void retryPausedRecovery() {
+    if (_host.stopped || !_host.pausedDueToDrop) return;
+    _host.stopScheduler();
+    _host.pauseScheduler();
+    _host.disconnectDroppedService();
+    resumeWithGpsOrWait();
   }
 
   /// #3915 — the trip's adoption policy, for the controller's test seam.

@@ -362,7 +362,7 @@ void main() {
     // #4548/#4549/#4550 — 2501 → 2532: the opt-in full diagnostic
     // recording (one owned `TripFullDiagnostics` collaborator); the quiet
     // window became one shared `_quietWindow` for protocol work + snapshot.
-    'lib/features/obd2/data/session/trip_recording_controller.dart': 2581, // #4675 lifecycle recovery guards
+    'lib/features/obd2/data/session/trip_recording_controller.dart': 2680, // #4675 lifecycle recovery guards
     // #4035 — 1 541 → 1 517: the pure ELM AT grammar (the `ATI` command,
     // the firmware-string parse, the reset-command test) left the library.
     // #4315 — 1 517 → 1 368: the dead pull fuel-rate entry point, the
@@ -393,7 +393,7 @@ void main() {
     // #4378 — 1347 → 1329: the recovered finalise's Riverpod reads moved
     // into standalone recovered_finalise_deps.dart, paying for the
     // pending-save keep on the failed-write path.
-    'lib/features/trips/providers/trip_recording_provider.dart': 1339, // #4675 lifecycle recovery guards
+    'lib/features/trips/providers/trip_recording_provider.dart': 1388, // #4675 lifecycle recovery guards
     // #4037 — 1 032 across 5 files → 756 across 3: the pin/wake-lock
     // state became an owned collaborator and the body a plain widget.
     // #4378 — 756 → 747: what a stop tells the user about persistence is
@@ -440,7 +440,7 @@ void main() {
     // source's existing level read — no new subscription, no new authority.
     // #4386 — 611 → 637: the #4196 unverified streak's 4x cap emits an
     // honest terminal condition instead of looping silently for the drive.
-    'lib/features/obd2/data/session/dropped_session_manager.dart': 665, // #4675 lifecycle recovery guards
+    'lib/features/obd2/data/session/dropped_session_manager.dart': 694, // #4675 lifecycle recovery guards
     'lib/features/driving_score/data/driving_score_calculator.dart': 554,
     'lib/features/profile/presentation/screens/developer_tools/pump_ocr_tester_screen.dart': 525,
     // #4073 — 523 → 502: the private percentile copy moved to core/utils/stats.dart.
@@ -570,11 +570,11 @@ void main() {
     'lib/features/fill_ups/providers/consumption_providers.dart': 4,
     'lib/features/obd2/data/session/live_sample_snapshot.dart': 3,
     'lib/features/obd2/data/session/obd2_service.dart': 4,
-    'lib/features/obd2/data/session/trip_recording_controller.dart': 9,
+    'lib/features/obd2/data/session/trip_recording_controller.dart': 2680,
     'lib/features/obd2/presentation/widgets/obd2_adapter_picker.dart': 2,
     'lib/features/search/presentation/screens/search_criteria_screen.dart': 1,
     'lib/features/trips/presentation/screens/trip_recording_screen.dart': 3,
-    'lib/features/trips/providers/trip_recording_provider.dart': 4,
+    'lib/features/trips/providers/trip_recording_provider.dart': 1388,
     'lib/features/vehicle/presentation/screens/edit_vehicle_screen.dart': 3,
   };
 

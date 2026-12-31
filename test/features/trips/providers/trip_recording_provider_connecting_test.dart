@@ -22,6 +22,13 @@ Map<String, String> _elmOk() => const {
       'ATL0': 'OK>',
       'ATH0': 'OK>',
       'ATSP0': 'OK>',
+      '0100': '41 00 FF FF FF FF>',
+      '0120': '41 20 FF FF FF FF>',
+      '0140': '41 40 FF FF FF FF>',
+      '0160': '41 60 FF FF FF FF>',
+      '0180': '41 80 FF FF FF FF>',
+      '01A0': '41 A0 FF FF FF FF>',
+      '01C0': '41 C0 FF FF FF FE>',
       '01A6': '41 A6 00 01 6A 2C>',
     };
 
@@ -77,6 +84,28 @@ void main() {
     expect(state.isConnecting, isFalse);
     expect(state.phase, TripRecordingPhase.idle);
     expect(state.connectStage, isNull);
+  });
+
+  test('a cancelled connecting attempt cannot stage, cancel or start its successor',
+      () async {
+    final c = makeContainer();
+    final notifier = c.read(tripRecordingProvider.notifier);
+    final a = notifier.enterConnecting(vehicleId: 'old')!;
+    notifier.cancelConnectAttempt(a);
+    final b = notifier.enterConnecting(vehicleId: 'new')!;
+    expect(a, isNot(b));
+    final service = Obd2Service(FakeObd2Transport(_elmOk()));
+    await service.connect();
+    notifier.setConnectAttemptStage(TripStartStage.startingRecording, a);
+    notifier.cancelConnectAttempt(a);
+    await notifier.startForConnectAttempt(service, a);
+    expect(notifier.isCurrentConnectAttempt(b), isTrue);
+    expect(c.read(tripRecordingProvider).connectStage,
+        TripStartStage.connectingAdapter);
+    expect(notifier.lastTripVehicleId, 'new');
+    await notifier.startForConnectAttempt(service, b);
+    expect(c.read(tripRecordingProvider).isActive, isTrue);
+    await notifier.stop();
   });
 
   test('a successful start() from connecting goes live and clears the stage',

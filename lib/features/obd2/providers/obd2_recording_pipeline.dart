@@ -12,7 +12,6 @@ import '../../driving/providers/live_harsh_event_bus_provider.dart';
 import '../../../core/domain/vehicle_profile.dart';
 import '../data/adapter_pin_resolution.dart';
 import '../domain/obd2_connection_errors.dart';
-import '../data/session/obd2_disconnect_quietly.dart';
 import '../data/session/obd2_service.dart';
 import '../domain/obd2_trip_start_budgets.dart';
 import '../data/session/trip_recording_controller.dart';
@@ -130,7 +129,8 @@ class Obd2RecordingPipeline implements RecordingPipeline {
       activeVehicle,
       activeVehicle?.gpsCalibration,
     );
-    final ctl = TripRecordingController(
+    late final TripRecordingController ctl;
+    ctl = TripRecordingController(
       service: service,
       vehicle: activeVehicle,
       referenceVehicle: matchedReference,
@@ -142,8 +142,9 @@ class Obd2RecordingPipeline implements RecordingPipeline {
       reconnectScannerFactory: buildReconnectScannerFactory(
         ref: _ref,
         onConnected: (svc) {
+          if (!identical(_controller, ctl) || !ctl.isActive) return;
           _service = svc;
-          _controller?.replaceService(svc);
+          ctl.replaceService(svc);
         },
         // #2565/#3014 — live transport kind + adapter name at handle-drop
         // time: same transport for the reconnect, adapter in the headline.
@@ -163,13 +164,10 @@ class Obd2RecordingPipeline implements RecordingPipeline {
       onHarshEvent: _ref.read(liveHarshEventBusProvider.notifier).add,
     );
     _controller = ctl;
-    // #3883 — the live "last N s" window length follows Settings live.
     ctl.readLiveConsumptionWindowSeconds = () =>
         _ref.read(consumptionDisplaySettingProvider).windowSeconds;
 
-    // #3500 — shared per-trip IMU fusion: confirmed inertial episodes feed
-    // the live harsh-event bus (spoken coaching on OBD2 trips too); sensor
-    // failure is non-fatal (logged inside the fusion).
+    // #3500 — shared per-trip IMU fusion; sensor faults are non-fatal.
     final imuFusion = buildTripImuFusion(
       _ref,
       onEvent: _ref.read(liveHarshEventBusProvider.notifier).add,
@@ -183,13 +181,14 @@ class Obd2RecordingPipeline implements RecordingPipeline {
       await _baselines.load().timeout(_baselinesBudget);
       await ctl.start().timeout(_startWatchdog);
     } on TimeoutException {
+      if (!identical(_controller, ctl)) return;
       _controller = null;
       _imuFusion = null;
       // #4344 — a timeout cancels nothing: END the abandoned start, or it
       // polls, ticks and records when its held read finally answers.
       unawaited(ctl.stop());
       unawaited(imuFusion.stop());
-      unawaited(service.disconnectQuietly());
+      unawaited(teardownServiceRespectingSupervisor(_ref, service));
       throw const Obd2AdapterUnresponsive();
     }
     if (!identical(_controller, ctl)) return; // #4344 — stopped mid-start
@@ -197,7 +196,8 @@ class Obd2RecordingPipeline implements RecordingPipeline {
     unawaited(_gps.start(ctl));
     // #1615 — opt-in OEM-PID exact-fuel-level poll; no-op when off.
     _oemFuel.start(
-      enabled: _readOemPidsFlag(),
+      enabled: _readOemPidsFlag() &&
+          ctl.currentState == TripRecordingControllerState.recording,
       vin: ctl.vin,
       capability: service.capability,
       port: service,
@@ -211,7 +211,8 @@ class Obd2RecordingPipeline implements RecordingPipeline {
       _imuFusion?.feedSpeedKmh(reading.speedKmh);
       _movementWake.onSpeed(reading.speedKmh); // #4383 — GPS while degraded
       // #2261 — deferred `0902` capability probe, one-shot fire-and-forget.
-      if (!_capabilityReconcileKicked) {
+      if (!_capabilityReconcileKicked &&
+          ctl.currentState == TripRecordingControllerState.recording) {
         _capabilityReconcileKicked = true;
         unawaited(_service?.ensureCapabilityReconciled() ?? Future.value());
       }
@@ -291,9 +292,11 @@ class Obd2RecordingPipeline implements RecordingPipeline {
     // #4311 F1 — the controller already ended this trip itself (grace
     // window, parked finalise) and saved it under its own id: a Stop now
     // tears down, it must not save the same drive a second time.
-    final finalised = ctl.currentState == TripRecordingControllerState.stopped;
-    // #4311 S1/S2 — the trip leaves the live loop HERE: nothing the loop or
-    // the controller emits from now on may republish a phase mid-save.
+    final wasRecording = ctl.currentState == TripRecordingControllerState.recording;
+    final finalised = !ctl.freezeForStop();
+    // Wait for any auto-finalisation before releasing this pipeline or WAL.
+    final autoFinalisation = ctl.autoFinalisation;
+    final autoSaved = autoFinalisation == null ? null : await autoFinalisation;
     await _liveSub?.cancel();
     _liveSub = null;
     await _stateSub?.cancel();
@@ -307,18 +310,16 @@ class Obd2RecordingPipeline implements RecordingPipeline {
     final sessionJournal = ctl.sessionJournal;
     if (!finalised) _host.setSaveStage(TripSaveStage.finalizingSummary);
     try {
-      if (!finalised &&
-          ctl.currentState == TripRecordingControllerState.recording) {
-        await ctl.refreshOdometer();
-      }
+      if (!finalised && wasRecording) await ctl.refreshOdometer(finalRead: true);
     } catch (e, st) {
       log.error(e, st, layer: ErrorLayer.providers, context: const {
         'where': 'Obd2RecordingPipeline.stop: refreshOdometer failed'
       });
     }
-    // #1040/#1458 — snapshot both buffers BEFORE stop() tears the controller
-    // down. #3878 — the whole trip comes back from the WAL (one isolate hop).
-    final capturedSamples = await _host.readAllCapturedSamples();
+    // #1040/#1458/#3878 — stable captured buffers, including WAL samples.
+    final capturedSamples = finalised
+        ? List<TripSample>.unmodifiable(ctl.capturedSamples)
+        : await _host.readAllCapturedSamples();
     final capturedGpsDiagnostics =
         List<GpsSampleDiagnostic>.unmodifiable(ctl.capturedGpsSampleDiagnostics);
     // #2431 — GPS-estimate back-fill when no fuel PID; no-op otherwise.
@@ -341,7 +342,9 @@ class Obd2RecordingPipeline implements RecordingPipeline {
     // #1615 — tear down the OEM-PID fuel-level poll. Best-effort.
     await _oemFuel.stop();
     _controller = null;
-    var outcome = TripPersistOutcome.saved;
+    var outcome = finalised && autoSaved == false
+        ? TripPersistOutcome.failed
+        : TripPersistOutcome.saved;
     if (!finalised) {
       // #2548 beat 2 / #726 — write to history (every trip, incl. discarded).
       _host.setSaveStage(TripSaveStage.savingToHistory);
@@ -361,10 +364,9 @@ class Obd2RecordingPipeline implements RecordingPipeline {
         sessionJournal: sessionJournal,
       );
     }
-    // #1303 / #4311 / #4328 — the WAL row goes once the write landed, never
-    // after a failed one; a self-finalised trip's own save already retired it.
+    // #1303/#4311/#4328 — retire WAL only once the write lands.
     if (!finalised && outcome.isSettled) await _host.clearActiveSnapshot();
-    // #2548 — cloud upload is background work; the optional gate must not fail the save.
+    // #2548 — optional cloud upload never fails the save.
     try {
       if (!finalised && _ref.read(tripsSyncEnabledProvider)) {
         _host.setSaveStage(TripSaveStage.syncingToCloud);
@@ -376,9 +378,7 @@ class Obd2RecordingPipeline implements RecordingPipeline {
     }
     // #769 / #780 — flush learned baselines + sync before release.
     await _baselines.flushAndSync();
-    // #1312 — clear the captured adapter identity once persisted.
     _adapterMac = _adapterName = _adapterFirmware = null;
-    // #3527 keep-link (rationale in obd2_supervised_teardown.dart).
     await teardownServiceRespectingSupervisor(_ref, svc);
     _service = null;
     _host.state = _host.state.copyWith(

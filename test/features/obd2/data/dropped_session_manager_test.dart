@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -98,6 +99,26 @@ void main() {
           reason: 'the in-progress snapshot must be persisted on drop');
       expect(saved.single.id, host.sessionId);
       expect(saved.single.vehicleId, host.vehicleId);
+    });
+
+    test('grace finalisation claims once and exposes its pending result', () async {
+      final gate = Completer<void>();
+      final host = _FakeHost()..holdSamples = gate.future;
+      final mgr = build(host);
+      mgr.handleDrop();
+      final first = mgr.expireGraceWindowNow();
+      final pending = mgr.terminalFinalisation!;
+      expect(host.stopped, isTrue);
+      final duplicate = mgr.expireGraceWindowNow();
+      expect(mgr.terminalFinalisation, same(pending));
+      expect(historyRepo.loadAll(), isEmpty);
+      expect(pausedRepo.loadAll(), hasLength(1));
+      gate.complete();
+      await first;
+      await duplicate;
+      expect(await pending, isTrue);
+      expect(historyRepo.loadAll(), hasLength(1));
+      expect(pausedRepo.loadAll(), isEmpty);
     });
 
     test('grace window expiry auto-finalises the paused trip into '
@@ -307,8 +328,10 @@ void main() {
             reason: '#2671 — a confirmed reconnect must re-open dispatch + '
                 'reset failure streaks before the loop resumes ticking');
         expect(host.resetDropDetectorCalls, 1);
-        expect(pausedRepo.loadAll(), isEmpty,
-            reason: 'a silent reconnect must clear the stranded partial');
+        expect(pausedRepo.loadAll(), hasLength(1),
+            reason: 'adapter adoption is not verified engine recovery');
+        mgr.onEngineData();
+        expect(pausedRepo.loadAll(), isEmpty);
         expect(mgr.dropReason, isNull);
       });
 
@@ -754,8 +777,13 @@ class _FakeHost implements DroppedSessionHost {
 
   @override
   List<TripSample> capturedSamples = [];
+  Future<void>? holdSamples;
   @override
-  Future<List<TripSample>> collectAllSamples() async => capturedSamples;
+  Future<List<TripSample>> collectAllSamples() async {
+    final pending = holdSamples;
+    if (pending != null) await pending;
+    return capturedSamples;
+  }
 
   @override
   List<GpsSampleDiagnostic> capturedGpsSampleDiagnostics = [];

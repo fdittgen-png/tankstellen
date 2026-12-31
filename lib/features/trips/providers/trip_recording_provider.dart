@@ -180,6 +180,13 @@ class TripRecording extends _$TripRecording
     return StartTripOutcome.needsPicker;
   }
 
+  /// The coordinator owns an opaque connecting attempt. An old dial may
+  /// finish after a cancel/reopen, but it may never start that newer trip.
+  Future<void> startForConnectAttempt(Obd2Service service, int generation) async {
+    if (!isCurrentConnectAttempt(generation)) return;
+    await start(service);
+  }
+
   /// Begin a recording session backed by [service]. The provider
   /// takes ownership of the service — don't disconnect it from the
   /// caller; [stop] handles the full teardown.

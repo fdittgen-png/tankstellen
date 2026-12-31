@@ -136,6 +136,30 @@ void main() {
       await ctl.stop();
     });
 
+    test('startup with an adapter-only link never blindly polls', () async {
+      final transport = FakeObd2Transport({
+        ...answeringBus(),
+        '0100': 'NO DATA>',
+      });
+      final svc = Obd2Service(transport);
+      await svc.connect();
+      final ctl = TripRecordingController(
+        service: svc,
+        silentReconnectWindow: Duration.zero,
+        pollInterval: const Duration(minutes: 1),
+        schedulerTickRate: const Duration(milliseconds: 10),
+        pausedRepo: PausedTripRepository(box: pausedBox),
+        historyRepo: TripHistoryRepository(box: historyBox),
+      );
+      await ctl.start();
+      expect(ctl.currentState, TripRecordingControllerState.pausedDueToDrop);
+      expect(transport.sentCommands, isNot(contains('01A6')));
+      expect(transport.sentCommands, isNot(contains('010D')));
+      ctl.updateGpsFix(latitude: 48, longitude: 7, speedKmh: 40);
+      expect(ctl.currentState, TripRecordingControllerState.degradedGpsOnly);
+      await ctl.stop();
+    });
+
     test('failed protocol on a replacement does not start blind polling',
         () async {
       final transport = FakeObd2Transport(answeringBus());

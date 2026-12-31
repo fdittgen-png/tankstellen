@@ -87,7 +87,8 @@ void main() {
     }
     // The restore edge is idle-only: nothing else hands back a dead trip.
     for (final e in kTripRecordingTransitions.entries) {
-      if (_isActive(e.key) || e.key == TripRecordingPhase.idle) continue;
+      if (_isActive(e.key) || e.key == TripRecordingPhase.idle ||
+          e.key == TripRecordingPhase.connecting) continue;
       expect(e.value, isNot(contains(TripRecordingPhase.pausedDueToDrop)),
           reason: e.key.name);
     }

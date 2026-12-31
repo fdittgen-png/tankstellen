@@ -123,7 +123,9 @@ mixin _TripRecordingSnapshot on _$TripRecording, _TripRecordingCore {
   ActiveTripSnapshot? _buildSnapshotFor(TripRecordingController ctl) {
     final base = _activeSnapshot;
     if (base == null) return null;
-    final phaseStr = phaseStringForController(ctl);
+    final phaseStr = controllerHasStopped(ctl)
+        ? base.phase // terminal persistence is not proof of a successful save
+        : phaseStringForController(ctl);
     // #3878 — the Hive row is meta-only whenever the WAL is writable (the
     // samples are on disk, the in-memory ring only holds the live window);
     // a broken WAL keeps the pre-#3758 fat row so no sample is lost.
@@ -161,7 +163,24 @@ mixin _TripRecordingSnapshot on _$TripRecording, _TripRecordingCore {
   /// which decides whether to call this method. Forced callers
   /// (lifecycle backgrounded, phase transition, seed) skip the gate
   /// and invoke this directly so they can't lose the next interval.
-  Future<void> _flushActiveSnapshot({bool force = false}) async {
+  Future<void>? _snapshotFlushInFlight;
+
+  Future<void> _flushActiveSnapshot({bool force = false, bool terminal = false}) async {
+    while (true) {
+      final pending = _snapshotFlushInFlight;
+      if (pending == null) break;
+      await pending;
+    }
+    final work = _flushSnapshotNow(terminal: terminal);
+    _snapshotFlushInFlight = work;
+    try {
+      await work;
+    } finally {
+      if (identical(_snapshotFlushInFlight, work)) _snapshotFlushInFlight = null;
+    }
+  }
+
+  Future<void> _flushSnapshotNow({required bool terminal}) async {
     // `force` is kept on the signature for self-documenting call
     // sites (`_flushActiveSnapshot(force: true)` reads as "I do not
     // want this skipped"). The semantics are unconditional today;
@@ -170,7 +189,7 @@ mixin _TripRecordingSnapshot on _$TripRecording, _TripRecordingCore {
     // makes the intent at the call site obvious without changing
     // behaviour.
     final ctl = _obd2?.controller;
-    if (ctl == null || controllerHasStopped(ctl)) return; // #4311
+    if (ctl == null || (!terminal && controllerHasStopped(ctl))) return; // #4311
     final repo = _resolveActiveRepo();
     if (repo == null) return;
     final next = _buildSnapshotFor(ctl);
@@ -207,7 +226,7 @@ mixin _TripRecordingSnapshot on _$TripRecording, _TripRecordingCore {
   Future<List<TripSample>> readAllCapturedSamples() async {
     final ctl = _obd2?.controller;
     if (ctl == null) return const [];
-    await _flushActiveSnapshot(force: true);
+    await _flushActiveSnapshot(force: true, terminal: true);
     final wal = _resolveActiveRepo()?.sampleWal;
     if (wal == null || !wal.isWritable) {
       return List<TripSample>.unmodifiable(ctl.capturedSamples);
@@ -221,14 +240,17 @@ mixin _TripRecordingSnapshot on _$TripRecording, _TripRecordingCore {
 
   /// Drop the persisted snapshot + clear in-memory bookkeeping.
   /// Safe to call when nothing was ever written.
-  Future<void> _clearActiveSnapshot() async {
+  Future<void> _clearActiveSnapshot({String? expectedId}) async {
     final id = _activeSnapshot?.id;
+    if (expectedId != null && id != expectedId) return;
     _activeSnapshot = null;
     _lastSnapshotFlushAt = null;
     _samplesSinceLastFlush = 0;
+    final pending = _snapshotFlushInFlight;
+    if (pending != null) await pending;
     await deletePausedTripRow(id); // #4314 — its paused row goes with it
     // The repository logs and swallows its own failures.
-    await _resolveActiveRepo()?.clearSnapshot();
+    await _resolveActiveRepo()?.clearSnapshot(expectedId: expectedId ?? id);
   }
 
   /// Surface the recovered snapshot from a previous cold-start
