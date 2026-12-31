@@ -158,7 +158,7 @@ void main() {
         const TrajetsRecordFab(),
         overrides: [
           tripRecordingProvider.overrideWith(() => fake),
-          enabledFeaturesProvider.overrideWith(_GpsOnlyFlags.new),
+          featureFlagsProvider.overrideWith(_GpsOnlyFlags.new),
           wakelockFacadeProvider.overrideWithValue(_FakeWakelockFacade()),
           recordingProfileOverride() as Object,
         ],
@@ -180,7 +180,7 @@ void main() {
         const TrajetsRecordFab(),
         overrides: [
           tripRecordingProvider.overrideWith(() => fake),
-          enabledFeaturesProvider.overrideWith(_GpsOnlyFlags.new),
+          featureFlagsProvider.overrideWith(_GpsOnlyFlags.new),
           shellBarHiddenProvider.overrideWith(_HiddenShellBar.new),
           wakelockFacadeProvider.overrideWithValue(_FakeWakelockFacade()),
           recordingProfileOverride() as Object,
