@@ -154,12 +154,22 @@ mixin _TripRecordingLifecycle
     // through the host; the GPS-only pipeline owns its Geolocator stream.
     final pipeline = _pipelineSlot.pipeline;
     if (pipeline != null) {
+      final autoFinalised = _obd2?.controller?.autoFinalisation != null;
       final result = await pipeline.stop(automatic: automatic);
       // Released only AFTER the teardown: the persist path inside `stop()`
       // reaches the live controller through the slot to read the captured
       // sample buffer, and an empty slot saves a trip with no samples.
       _pipelineSlot.release();
       _recordEndOdometer(result); // #3877
+      if (result.saveFailed && autoFinalised && _activeSnapshot != null) {
+        final id = _activeSnapshot!.id;
+        final recovered = await _resolveActiveRepo()?.loadSnapshotWithSamples();
+        if (recovered != null && recovered.id == id) {
+          restoreFromSnapshot(recovered);
+        } else {
+          restoreFromSnapshot(_activeSnapshot!);
+        }
+      }
       return result;
     }
     // #1347 — cold-start recovery left us with a snapshot on disk but no

@@ -193,13 +193,18 @@ mixin _TripRecordingTelemetryIngest on _TripRecordingSessionState {
   /// derived value.
   Future<void> refreshOdometer({bool finalRead = false}) async {
     final service = _service;
+    final generation = _serviceGeneration;
     if ((!finalRead && _run.stopped) || !service.isConnected ||
-        _run.degradedGpsOnly) return;
+        _run.degradedGpsOnly) {
+      return;
+    }
     _odometer.beginRefresh(_now());
     final km = await boundedStartRead(
         service.readOdometerKm(), kObd2TripStartOdometerBudget);
     if (km == null || (!finalRead && _run.stopped) ||
-        !identical(service, _service)) return;
+        generation != _serviceGeneration || !identical(service, _service)) {
+      return;
+    }
     // #3877 — the reading, WHEN it landed and at WHICH trip distance are
     // recorded together, so a stop after it can add the distance driven
     // since without the three ever disagreeing.

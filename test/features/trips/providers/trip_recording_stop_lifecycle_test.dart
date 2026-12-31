@@ -122,6 +122,26 @@ void main() {
     trace.expectLawful();
   });
 
+  test('failed grace finalisation blocks a new trip and retains its WAL', () async {
+    final container = driver.container();
+    addTearDown(container.dispose);
+    final notifier = await RecordingSessionDriver.startObd2(container);
+    RecordingSessionDriver.captureObd2Samples(notifier, 5);
+    final ctl = notifier.debugController!
+      ..debugTriggerDrop(reason: TripDropReason.silentFailure);
+    await RecordingDisk.settle();
+    // Simulate an unavailable history store during automatic finalisation.
+    await disk.historyBox.close();
+    final automatic = ctl.debugExpireGraceWindow();
+    final stopped = await notifier.stop();
+    await automatic;
+    await RecordingDisk.settle();
+    expect(stopped.saveFailed, isTrue);
+    expect(container.read(tripRecordingProvider).phase, TripRecordingPhase.pausedDueToDrop);
+    expect(await notifier.startGpsOnly(), StartTripOutcome.alreadyActive);
+    expect((await disk.activeRepo.loadSnapshotWithSamples())?.samples, hasLength(5));
+  });
+
   test('#4329 — the grace finalise tears the pipeline down as a Stop does: '
       'no Stop is needed, and nothing samples the finished trip', () async {
     final container = driver.container();

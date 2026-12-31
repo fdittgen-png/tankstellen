@@ -49,6 +49,7 @@ mixin _TripRecordingLifecycle
   /// not running, or already paused either way (a drop pause included).
   bool pause() {
     if (!_run.pauseByUser()) return false;
+    ++_serviceGeneration; // reject reads from before this pause
     _fullDiag?.mark('pause');
     _scheduler?.stop();
     _emitState();
@@ -269,21 +270,23 @@ mixin _TripRecordingLifecycle
   @override
   Future<void> _readTripIdentity() async {
     if (!_identity.claim()) return;
-    _odometer.recordStart(
-      await boundedStartRead(
-          _service.readOdometerKm(), kObd2TripStartOdometerBudget),
-      _now(),
-    );
-    _vin = await boundedStartRead(
-        readTripVinOnce(_service), kObd2TripStartVinBudget);
-    // #3429 — one-shot ECU fuel-type read (PID 0x51), promoted from the
-    // VIN auto-population flow: runtime truth beating the free-text profile
-    // fuel key for this session's AFR/density (manual overrides still win).
-    // Fire-and-forget: trip start never waits on this nicety — a silent
-    // adapter degrades it to null after its bounded budget.
-    unawaited(boundedStartRead(_service.readFuelType(),
-            kObd2TripStartFuelTypeBudget)
-        .then((k) => _liveSampleSnapshot.sessionFuelTypeKey = k));
+    final service = _service;
+    final generation = _serviceGeneration;
+    bool current() => !_run.stopped && !_run.isPaused &&
+        generation == _serviceGeneration && identical(service, _service);
+    final odometer = await boundedStartRead(
+        service.readOdometerKm(), kObd2TripStartOdometerBudget);
+    if (!current()) return;
+    _odometer.recordStart(odometer, _now());
+    final vin = await boundedStartRead(
+        readTripVinOnce(service), kObd2TripStartVinBudget);
+    if (!current()) return;
+    _vin = vin;
+    // #3429 — fuel-type discovery stays off the hot path.
+    unawaited(boundedStartRead(service.readFuelType(),
+        kObd2TripStartFuelTypeBudget).then((k) {
+      if (current()) _liveSampleSnapshot.sessionFuelTypeKey = k;
+    }));
   }
 
   /// #3862 — the driver answered "Keep" on the parked prompt: stay

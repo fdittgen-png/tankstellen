@@ -103,8 +103,8 @@ mixin _TripRecordingPersist
       }
     }
 
-    _publish(state.copyWith(phase: TripRecordingPhase.finished, clearSaveStage: true),
-        'finalise recovered');
+    _publish(state.copyWith(phase: saved ? TripRecordingPhase.finished : TripRecordingPhase.pausedDueToDrop,
+        clearSaveStage: true), 'finalise recovered');
     return result;
   }
 

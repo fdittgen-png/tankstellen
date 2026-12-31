@@ -119,7 +119,7 @@ class DroppedSessionRepoResolver {
     final historyRepo = resolveHistory();
     if (historyRepo == null || id == null) return false;
     try {
-      await historyRepo.save(TripHistoryEntry(
+      final saved = await historyRepo.save(TripHistoryEntry(
         id: id,
         vehicleId: host.vehicleId,
         summary: host.buildFinalSummary(),
@@ -133,6 +133,7 @@ class DroppedSessionRepoResolver {
           detail: dropReason,
         ),
       ));
+      if (!saved) return false;
     } catch (e, st) {
       log.error(e, st, layer: ErrorLayer.storage, context: const {'where': 'DroppedSessionManager grace finalise'});
       return false;

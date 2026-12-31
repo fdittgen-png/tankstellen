@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:tankstellen/features/obd2/data/adapter_pin_resolution.dart';
+import 'package:tankstellen/features/obd2/data/active_trip_repository.dart';
 import 'package:tankstellen/features/obd2/data/session/dropped_session_host.dart';
 import 'package:tankstellen/features/obd2/data/last_good_adapter_store.dart';
 import 'package:tankstellen/features/obd2/data/session/dropped_session_manager.dart';
@@ -63,6 +64,7 @@ void main() {
       Duration silentWindow = Duration.zero,
       String? pinnedMac,
       Obd2ReattachSource? Function(String, VoidCallback)? scannerFactory,
+      TripHistoryRepository? historyOverride,
     }) {
       return DroppedSessionManager(
         host: host,
@@ -72,7 +74,7 @@ void main() {
         pinnedAdapterMac: pinnedMac,
         reconnectScannerFactory: scannerFactory,
         pausedRepo: pausedRepo,
-        historyRepo: historyRepo,
+        historyRepo: historyOverride ?? historyRepo,
       );
     }
 
@@ -119,6 +121,27 @@ void main() {
       expect(await pending, isTrue);
       expect(historyRepo.loadAll(), hasLength(1));
       expect(pausedRepo.loadAll(), isEmpty);
+    });
+
+    test('a rejected history save keeps its active and paused snapshots', () async {
+      final activeBox = await Hive.openBox<String>(ActiveTripRepository.boxName);
+      addTearDown(activeBox.deleteFromDisk);
+      final active = ActiveTripRepository(box: activeBox);
+      final host = _FakeHost();
+      final mgr = build(host, historyOverride: _RejectsSave(box: historyBox));
+      mgr.handleDrop();
+      await active.saveSnapshot(ActiveTripSnapshot(
+        id: host.sessionId!, vehicleId: host.vehicleId, vin: null,
+        automatic: false, phase: 'pausedDueToDrop',
+        summary: host.buildFinalSummary(), samples: const [],
+        odometerStartKm: null, odometerLatestKm: null,
+        startedAt: now(), lastFlushedAt: now(),
+      ));
+      await mgr.expireGraceWindowNow();
+      expect(await mgr.terminalFinalisation!, isFalse);
+      expect(historyRepo.loadAll(), isEmpty);
+      expect(pausedRepo.loadAll().single.id, host.sessionId);
+      expect(active.loadSnapshot()?.id, host.sessionId);
     });
 
     test('grace window expiry auto-finalises the paused trip into '
@@ -884,4 +907,11 @@ class _FakeScanner implements Obd2ReattachSource {
     _scanning = false;
     stopCalls++;
   }
+}
+
+class _RejectsSave extends TripHistoryRepository {
+  _RejectsSave({required super.box});
+
+  @override
+  Future<bool> save(TripHistoryEntry entry) async => false;
 }

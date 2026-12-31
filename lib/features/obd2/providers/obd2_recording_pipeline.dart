@@ -317,7 +317,7 @@ class Obd2RecordingPipeline implements RecordingPipeline {
       });
     }
     // #1040/#1458/#3878 — stable captured buffers, including WAL samples.
-    final capturedSamples = finalised
+    final capturedSamples = finalised && autoSaved != false
         ? List<TripSample>.unmodifiable(ctl.capturedSamples)
         : await _host.readAllCapturedSamples();
     final capturedGpsDiagnostics =
