@@ -111,16 +111,31 @@ class _TrajetsRecordFabState extends ConsumerState<TrajetsRecordFab> {
       }
       return;
     }
-    // Fire the connect concurrently — do NOT await before pushing, or
-    // the screen wouldn't open until the connect finished (the old
-    // behaviour). The coordinator owns its own error surfacing + teardown.
+    // Push the recording route FIRST. The picker can open synchronously
+    // on a pre-warm miss, so starting the coordinator before this push
+    // could bury its modal underneath the recording screen.
+    final recordingRoute = MaterialPageRoute<TripSaveResult?>(
+      builder: (_) => const TripRecordingScreen(),
+    );
+    final routeClosed = Navigator.of(context).push(recordingRoute);
+    if (!mounted || !recordingRoute.isCurrent ||
+        !notifier.isCurrentConnectAttempt(generation)) {
+      notifier.cancelConnectAttempt(generation);
+      await routeClosed;
+      return;
+    }
+    // Connect concurrently with the now-foreground recording route.
     unawaited(
       _starter.connectAndStart(
         ref,
         notifier: notifier,
         generation: generation,
         isMounted: () => mounted,
-        openPicker: () {
+        openPicker: () async {
+          // A late pre-warm miss must never open a modal on a route the
+          // user already left, or for a cancelled/replaced generation.
+          if (!mounted || !recordingRoute.isCurrent ||
+              !notifier.isCurrentConnectAttempt(generation)) return null;
           // #1188 — silent `connectByMac` fast path for a paired adapter;
           // the picker opens the modal sheet only when that fails. Plumbing
           // both the MAC + display name lets it surface a concrete fallback
@@ -144,7 +159,7 @@ class _TrajetsRecordFabState extends ConsumerState<TrajetsRecordFab> {
         },
       ),
     );
-    await _openRecordingRoute();
+    await routeClosed;
   }
 
   @override

@@ -341,7 +341,7 @@ class RecordingStartCoordinator {
     } catch (e, st) {
       // A stale failure belongs to the cancelled attempt, never to the
       // new connection or its error banner.
-      if (!notifier.ownsConnectGeneration(generation) || !isMounted() || !_alive) {
+      if (!_alive || !isMounted() || !notifier.ownsConnectGeneration(generation)) {
         abandonIfStale(service);
         return;
       }
@@ -360,7 +360,19 @@ class RecordingStartCoordinator {
   void dispose() {
     _alive = false;
     final generation = _attemptGeneration;
-    if (generation != null) _attemptNotifier?.cancelConnectAttempt(generation);
+    final notifier = _attemptNotifier;
+    if (generation != null && notifier != null) {
+      // The host may be unmounting inside Flutter's inactive-element pass.
+      // A synchronous publish here would notify already-defunct consumers.
+      // Defer the guarded cancel; a replacement generation is unaffected.
+      scheduleMicrotask(() {
+        try {
+          notifier.cancelConnectAttempt(generation);
+        } on StateError {
+          // The entire provider scope was disposed with the host.
+        }
+      });
+    }
     if (_prewarmConsumed) return;
     final svc = _prewarmedService;
     if (svc != null) {

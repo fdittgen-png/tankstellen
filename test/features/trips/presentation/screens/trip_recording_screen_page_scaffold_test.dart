@@ -11,6 +11,7 @@ import 'package:tankstellen/features/trips/domain/cold_start_baselines.dart';
 import 'package:tankstellen/features/trips/domain/situation_classifier.dart';
 import 'package:tankstellen/features/trips/presentation/screens/trip_recording_screen.dart';
 import 'package:tankstellen/features/trips/providers/trip_recording_provider.dart';
+import 'package:tankstellen/features/trips/providers/pending_trip_save_retry_provider.dart';
 import 'package:tankstellen/features/trips/providers/wakelock_facade.dart';
 import '../../../../helpers/silence_error_logger.dart';
 import '../../../../helpers/recording_profile_override.dart';
@@ -239,6 +240,7 @@ void main() {
           ..failedStopPhase = recoveryPhase;
         await pumpApp(tester, const TrajetsRecordFab(), overrides: [
           tripRecordingProvider.overrideWith(() => fake),
+          pendingTripSaveRetryProvider.overrideWithValue(() async => 1),
           featureFlagsProvider.overrideWith(_GpsOnlyFlags.new),
           wakelockFacadeProvider.overrideWithValue(_FakeWakelockFacade()),
           recordingProfileOverride() as Object,
@@ -247,11 +249,14 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         await tester.tap(find.byKey(const Key('tripStopButton')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        // Stop finishes asynchronously; allow the reverse route animation
+        // and snackbar entrance to complete before asserting visibility.
+        await tester.pumpAndSettle();
         expect(fake.resetCalls, 0);
         expect(fake.currentPhase, recoveryPhase);
         expect(find.byType(TripRecordingScreen), findsNothing);
+        expect(find.byKey(const Key('tripSaveFailedSnackBar')), findsOneWidget);
+        expect(find.byKey(const Key('tripSavedSnackBar')), findsNothing);
         expect(fake.gpsStarts, 0);
         await tester.pumpWidget(const SizedBox.shrink());
       });
