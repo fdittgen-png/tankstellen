@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:hive/hive.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../../core/feedback/auto_record_badge_provider.dart';
 import '../../../core/storage/hive_boxes.dart';
 import '../../../core/time/app_clock.dart';
 import '../data/trips_sync.dart';

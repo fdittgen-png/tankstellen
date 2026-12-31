@@ -393,7 +393,7 @@ void main() {
     // #4378 — 1347 → 1329: the recovered finalise's Riverpod reads moved
     // into standalone recovered_finalise_deps.dart, paying for the
     // pending-save keep on the failed-write path.
-    'lib/features/trips/providers/trip_recording_provider.dart': 1423, // #4675 lifecycle recovery guards
+    'lib/features/trips/providers/trip_recording_provider.dart': 1404, // #4675 lifecycle recovery guards
     // #4037 — 1 032 across 5 files → 756 across 3: the pin/wake-lock
     // state became an owned collaborator and the body a plain widget.
     // #4378 — 756 → 747: what a stop tells the user about persistence is

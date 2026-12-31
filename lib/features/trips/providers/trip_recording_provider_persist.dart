@@ -100,20 +100,11 @@ mixin _TripRecordingPersist
       log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording recovered finalise: list refresh failed'});
     }
 
-    // Mirror the auto-record badge bookkeeping the regular
-    // `_saveToHistory` path applies — a recovered auto-trip is still
-    // an "unseen" trip the user should see in the launcher.
-    if (saved && deps.badge != null) {
-      try {
-        final badge = await deps.badge!;
-        await badge.increment();
-      } catch (e, st) {
-        log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording recovered finalise: badge bump failed'});
-      }
+    if (ref.mounted) {
+      _publish(state.copyWith(phase: _retryOnlySnapshot ? TripRecordingPhase.pausedDueToDrop : TripRecordingPhase.finished,
+          clearSaveStage: true), 'finalise recovered');
     }
-
-    _publish(state.copyWith(phase: _retryOnlySnapshot ? TripRecordingPhase.pausedDueToDrop : TripRecordingPhase.finished,
-        clearSaveStage: true), 'finalise recovered');
+    if (saved) unawaited(incrementSavedTripBadge(deps.badge));
     return result;
   }
 
@@ -156,6 +147,7 @@ mixin _TripRecordingPersist
     }
     // #3878 — ONE entry: saved, then reused for the upload (no re-decode
     // of the row just written).
+    final badge = readSavedTripBadge(ref, automatic: automatic);
     TripHistoryEntry? entry;
     try {
       // #4328 — a write that did not land is not a save. Say so, and the
@@ -193,6 +185,8 @@ mixin _TripRecordingPersist
       }
       return TripPersistOutcome.failed;
     }
+    unawaited(incrementSavedTripBadge(badge));
+    if (!ref.mounted) return TripPersistOutcome.saved;
     try {
       ref.read(tripHistoryListProvider.notifier).refresh();
       // #2392 — calibrate the vehicle's physicsScale from this trip's
@@ -200,18 +194,6 @@ mixin _TripRecordingPersist
       // trips). Fire-and-forget: a calibration failure must never derail
       // the trip-save flow.
       unawaited(_calibratePhysicsScale(summary, samples, vehicleId));
-      // Phase 5 (#1004): bump the launcher-icon badge so the user sees
-      // "something happened while I was driving" without opening the
-      // app. The decrement fires when the user lands on the trip
-      // detail screen for this auto-recorded trip.
-      if (automatic) {
-        try {
-          final badge = await ref.read(autoRecordBadgeServiceProvider.future);
-          await badge.increment();
-        } catch (e, st) {
-          log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording auto-record badge increment'});
-        }
-      }
       // #1479 phase 2 / #1665 — opportunistic upload of the freshly
       // saved summary to TankSync. Gated by `tripsSyncEnabledProvider`
       // — the single source of truth (non-anonymous account ∧ cloud

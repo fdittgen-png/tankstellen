@@ -1,12 +1,15 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:tankstellen/core/storage/hive_boxes.dart';
+import 'package:tankstellen/core/feedback/auto_record_badge_provider.dart';
+import 'package:tankstellen/core/feedback/auto_record_badge_service.dart';
 import 'package:tankstellen/features/obd2/data/active_trip_repository.dart';
 import 'package:tankstellen/features/obd2/data/session/obd2_service.dart';
 import 'package:tankstellen/features/obd2/data/transport/obd2_transport.dart';
@@ -378,7 +381,12 @@ void main() {
     'resume() after restoreFromSnapshot also salvages snapshot to '
     'history (#1347)',
     () async {
-      final container = ProviderContainer();
+      // The launcher badge can remain unresolved (e.g. a blocked platform
+      // SharedPreferences call). It must not gate the durable stop.
+      final badgeGate = Completer<AutoRecordBadgeService>();
+      final container = ProviderContainer(overrides: [
+        autoRecordBadgeServiceProvider.overrideWith((ref) => badgeGate.future),
+      ]);
       addTearDown(container.dispose);
 
       final notifier = container.read(tripRecordingProvider.notifier);
@@ -439,6 +447,11 @@ void main() {
 
       expect(activeRepo.loadSnapshot(), isNull);
       expect(notifier.state.phase, TripRecordingPhase.finished);
+      expect(badgeGate.isCompleted, isFalse);
+      final badge = _ControlledBadge();
+      badgeGate.complete(badge);
+      await badge.incremented.future;
+      expect(badge.count, 1);
     },
   );
 }
@@ -487,3 +500,19 @@ Map<String, String> _elmOk() => const {
       '01C0': '41 C0 FF FF FF FE>',
       '01A6': '41 A6 00 01 6A 2C>',
     };
+
+/// A released badge future proves the detached increment still runs once.
+class _ControlledBadge implements AutoRecordBadgeService {
+  final incremented = Completer<void>();
+  @override
+  int count = 0;
+  @override
+  Future<void> increment() async {
+    count++;
+    if (!incremented.isCompleted) incremented.complete();
+  }
+  @override
+  Future<void> decrement() async { if (count > 0) count--; }
+  @override
+  Future<void> markAllAsRead() async { count = 0; }
+}

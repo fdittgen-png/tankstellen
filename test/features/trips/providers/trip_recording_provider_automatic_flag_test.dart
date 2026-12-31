@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -109,6 +110,7 @@ void main() {
           reason: 'stop(automatic: true) must persist '
               'TripHistoryEntry.automatic = true so the trip-detail '
               'screen knows to decrement the badge on view');
+      await fakeBadge.incremented.future;
       expect(fakeBadge.incrementCalls, 1,
           reason: 'auto-recorded saves bump the launcher-icon badge');
     },
@@ -131,10 +133,26 @@ void main() {
       expect(entry.automatic, isTrue,
           reason: 'stopAndSaveAutomatic must reach _saveToHistory '
               'with automatic: true');
+      await fakeBadge.incremented.future;
       expect(fakeBadge.incrementCalls, 1,
           reason: 'stopAndSaveAutomatic must increment the badge once');
     },
   );
+
+  test('automatic stop persists while the launcher badge service is blocked', () async {
+    final gate = Completer<AutoRecordBadgeService>();
+    final container = ProviderContainer(overrides: [
+      autoRecordBadgeServiceProvider.overrideWith((ref) => gate.future),
+    ]);
+    addTearDown(container.dispose);
+    final entry = await runOnce(container, stopper: (n) => n.stop(automatic: true));
+    expect(entry.automatic, isTrue);
+    expect(gate.isCompleted, isFalse);
+    final badge = _FakeAutoRecordBadgeService();
+    gate.complete(badge);
+    await badge.incremented.future;
+    expect(badge.incrementCalls, 1);
+  });
 
   test(
     '#1004 phase 2b-3 — startTrip(service:..., automatic: true) plumbs '
@@ -250,6 +268,7 @@ void main() {
 /// assert the auto-record path bumped it without standing up a real
 /// SharedPreferences mock.
 class _FakeAutoRecordBadgeService implements AutoRecordBadgeService {
+  final incremented = Completer<void>();
   int _count = 0;
   int incrementCalls = 0;
   int decrementCalls = 0;
@@ -262,6 +281,7 @@ class _FakeAutoRecordBadgeService implements AutoRecordBadgeService {
   Future<void> increment() async {
     incrementCalls++;
     _count++;
+    if (!incremented.isCompleted) incremented.complete();
   }
 
   @override
