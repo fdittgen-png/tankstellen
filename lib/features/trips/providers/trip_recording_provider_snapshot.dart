@@ -163,6 +163,10 @@ mixin _TripRecordingSnapshot on _$TripRecording, _TripRecordingCore {
   /// which decides whether to call this method. Forced callers
   /// (lifecycle backgrounded, phase transition, seed) skip the gate
   /// and invoke this directly so they can't lose the next interval.
+  // A failed terminal save owns its only recoverable copy until a retry
+  // lands or it has been confirmed in the per-trip pending save store.
+  bool _retryOnlySnapshot = false;
+
   Future<void>? _snapshotFlushInFlight;
 
   Future<void> _flushActiveSnapshot({bool force = false, bool terminal = false}) async {
@@ -244,6 +248,7 @@ mixin _TripRecordingSnapshot on _$TripRecording, _TripRecordingCore {
     final id = _activeSnapshot?.id;
     if (expectedId != null && id != expectedId) return;
     _activeSnapshot = null;
+    _retryOnlySnapshot = false;
     _lastSnapshotFlushAt = null;
     _samplesSinceLastFlush = 0;
     final pending = _snapshotFlushInFlight;

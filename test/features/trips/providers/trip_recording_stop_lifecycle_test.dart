@@ -137,6 +137,7 @@ void main() {
     await automatic;
     await RecordingDisk.settle();
     expect(stopped.saveFailed, isTrue);
+    notifier.reset(); // the screen normally resets after stop
     expect(container.read(tripRecordingProvider).phase, TripRecordingPhase.pausedDueToDrop);
     expect(await notifier.startGpsOnly(), StartTripOutcome.alreadyActive);
     expect((await disk.activeRepo.loadSnapshotWithSamples())?.samples, hasLength(5));

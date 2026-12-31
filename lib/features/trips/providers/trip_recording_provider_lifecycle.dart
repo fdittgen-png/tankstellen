@@ -162,6 +162,7 @@ mixin _TripRecordingLifecycle
       _pipelineSlot.release();
       _recordEndOdometer(result); // #3877
       if (result.saveFailed && autoFinalised && _activeSnapshot != null) {
+        _retryOnlySnapshot = true;
         final id = _activeSnapshot!.id;
         final recovered = await _resolveActiveRepo()?.loadSnapshotWithSamples();
         if (recovered != null && recovered.id == id) {
@@ -225,7 +226,7 @@ mixin _TripRecordingLifecycle
   /// subsequent fill-up save path can still resolve the link-window
   /// (#888) after the user lands back on the fill-up screen.
   void reset() {
-    if (_stopInFlight != null) return; // the save owns its snapshot until done
+    if (_stopInFlight != null || _retryOnlySnapshot) return; // never discard a failed save
     // #1303 — discarding a trip (a running one, or one handed back after a
     // process death) drops its WAL row, or the next launch hands it back.
     // #4328 — a STOPPED trip's rows are its save's: gone once the write

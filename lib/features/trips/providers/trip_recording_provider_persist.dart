@@ -61,10 +61,11 @@ mixin _TripRecordingPersist
     _publish(state.copyWith(phase: TripRecordingPhase.saving,
         saveStage: TripSaveStage.savingToHistory), 'finalise recovered: saving');
 
+    final entry = recoveredTripEntry(snapshot, summary);
     var saved = false;
     try {
       saved = await deps.historyRepo
-              ?.save(recoveredTripEntry(snapshot, summary)) ??
+              ?.save(entry) ??
           false;
     } catch (e, st) {
       log.error(e, st, layer: ErrorLayer.providers, context: const {'where': 'TripRecording recovered finalise: save failed'});
@@ -83,7 +84,15 @@ mixin _TripRecordingPersist
     // throw or race against provider disposal in a test harness.
     // #4328 — and ONLY once the trip is in history: after a failed
     // write the WAL row is the trip, for the next launch to hand back.
-    if (saved) await _clearActiveSnapshot(expectedId: snapshot.id);
+    if (saved) {
+      await _clearActiveSnapshot(expectedId: snapshot.id);
+    } else {
+      // A retry copy keyed by trip id survives the next WAL seed. If the
+      // pending-store write also fails, keep this paused snapshot owned.
+      final pending = PendingTripSaves.resolve();
+      await pending?.keep(entry);
+      _retryOnlySnapshot = !(pending?.loadAll().any((e) => e.id == entry.id) ?? false);
+    }
 
     try {
       deps.historyList?.refresh();
@@ -103,7 +112,7 @@ mixin _TripRecordingPersist
       }
     }
 
-    _publish(state.copyWith(phase: saved ? TripRecordingPhase.finished : TripRecordingPhase.pausedDueToDrop,
+    _publish(state.copyWith(phase: _retryOnlySnapshot ? TripRecordingPhase.pausedDueToDrop : TripRecordingPhase.finished,
         clearSaveStage: true), 'finalise recovered');
     return result;
   }
