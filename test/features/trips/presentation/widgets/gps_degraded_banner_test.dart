@@ -159,6 +159,8 @@ void main() {
 
       expect(find.text('Adapter not responding — still recording with GPS'),
           findsOneWidget);
+      expect(find.byKey(const Key('obd2AutoResetPending')), findsNothing,
+          reason: 'after exhaustion, only deliberate manual reset remains');
       expect(find.text('Recording with GPS — OBD2 reconnecting'), findsNothing,
           reason: 'four adoptions proved the adapter and none proved the '
               'car — claiming a reconnect is in progress is a lie');
@@ -168,6 +170,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(fake.stopCalls, 0, reason: 'GPS recording is never interrupted');
       expect(find.byType(SnackBar), findsOneWidget);
+    });
+
+    testWidgets('a real pause supersedes GPS grace immediately',
+        (tester) async {
+      final fake = _FakeTripRecording(
+        const TripRecordingState(phase: TripRecordingPhase.degradedGpsOnly),
+      );
+      await pumpApp(
+        tester,
+        const _Host(),
+        overrides: [tripRecordingProvider.overrideWith(() => fake)],
+      );
+      await tester.pump(_pastDebounce);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('gpsDegradedBanner')), findsOneWidget);
+
+      fake.setPhase(TripRecordingPhase.recording);
+      await tester.pump();
+      final reset = tester.widget<TextButton>(
+        find.byKey(const Key('gpsDegradedBannerReset')),
+      );
+      expect(reset.onPressed, isNull,
+          reason: 'visual grace must not allow resetting a recovered link');
+
+      fake.setPhase(TripRecordingPhase.pausedDueToDrop);
+      await tester.pump();
+      expect(find.byKey(const Key('gpsDegradedBanner')), findsNothing);
+      expect(find.byKey(const Key('obd2PauseBanner')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('the pause banner does NOT render in degradedGpsOnly — '

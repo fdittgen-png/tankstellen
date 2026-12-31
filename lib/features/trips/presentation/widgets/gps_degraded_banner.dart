@@ -46,9 +46,9 @@ import '../../providers/trip_recording_provider.dart';
 ///   * **Grace / hysteresis** — once shown, it lingers for [_hideGrace]
 ///     after the phase recovers, so a quick re-drop inside the grace
 ///     window keeps it up rather than strobing it off-then-on.
-///   * **Fade** — the in/out transition is a fade (#3545: the pill floats
-///     in an overlay, so there is no content below to reflow). The hidden
-///     state is a true zero-size box, so it costs no layout when idle.
+///   * **Fade** — the in/out transition softens the state change. The
+///     hidden state is a true zero-size box, so it costs no layout when
+///     idle. A real pause immediately supersedes visual recovery grace.
 class GpsDegradedBanner extends ConsumerStatefulWidget {
   const GpsDegradedBanner({super.key});
 
@@ -87,12 +87,8 @@ class _GpsDegradedBannerState extends ConsumerState<GpsDegradedBanner> {
     // e.g. the recording screen opening while the link is already
     // degraded. The same appear-debounce then applies, so even an
     // already-degraded mount eases in rather than popping.
-    final degraded = ref.read(
-      tripRecordingProvider.select(
-        (s) => s.phase == TripRecordingPhase.degradedGpsOnly,
-      ),
-    );
-    if (degraded) _onPhaseChanged(true);
+    final phase = ref.read(tripRecordingProvider.select((s) => s.phase));
+    if (phase == TripRecordingPhase.degradedGpsOnly) _onPhaseChanged(phase);
   }
 
   @override
@@ -104,8 +100,18 @@ class _GpsDegradedBannerState extends ConsumerState<GpsDegradedBanner> {
   /// React to a raw phase change from the provider. Runs the debounce /
   /// grace state machine; only calls [setState] when the displayed
   /// visibility actually flips.
-  void _onPhaseChanged(bool degraded) {
-    if (degraded) {
+  void _onPhaseChanged(TripRecordingPhase phase) {
+    // Grace applies only to recovery of a live recording. A real pause,
+    // stop or save supersedes the informational GPS notice immediately;
+    // never keep its reset action alive under a different state.
+    if (phase != TripRecordingPhase.degradedGpsOnly &&
+        phase != TripRecordingPhase.recording) {
+      _timer?.cancel();
+      _timer = null;
+      if (_visible && mounted) setState(() => _visible = false);
+      return;
+    }
+    if (phase == TripRecordingPhase.degradedGpsOnly) {
       // Entering / staying degraded: cancel any pending hide and, if not
       // already shown, arm the appear-debounce. A blip that clears before
       // the timer fires leaves the banner hidden (no flash).
@@ -142,10 +148,13 @@ class _GpsDegradedBannerState extends ConsumerState<GpsDegradedBanner> {
     // per real transition. Selecting just the boolean means unrelated
     // state changes — live readings, band transitions — don't fire it.
     ref.listen(
+      tripRecordingProvider.select((s) => s.phase),
+      (_, phase) => _onPhaseChanged(phase),
+    );
+    final degradedNow = ref.watch(
       tripRecordingProvider.select(
         (s) => s.phase == TripRecordingPhase.degradedGpsOnly,
       ),
-      (_, degraded) => _onPhaseChanged(degraded),
     );
 
     // #2767 — once the reconnect scanner exhausts its active-scan attempts
@@ -173,15 +182,14 @@ class _GpsDegradedBannerState extends ConsumerState<GpsDegradedBanner> {
       tripRecordingProvider.select((s) => s.recoveryExhausted),
     );
 
-    // #3545 — the widget now floats in an overlay Stack, so there is no
-    // layout below to ease: the fade alone softens the appearance. When
-    // hidden the child is a true zero-size box, so the idle cost is nil
-    // and taps in its corner of the overlay fall through.
+    // The global notice lane now reserves real layout space. Preserve
+    // debounce/grace and fade, without covering route controls.
     return AnimatedOpacity(
       duration: GpsDegradedBanner._animDuration,
       opacity: _visible ? 1.0 : 0.0,
       child: _visible
           ? _pill(context,
+              degradedNow: degradedNow,
               passiveWaiting: passiveWaiting,
               awaitingEngine: awaitingEngine,
               recoveryExhausted: recoveryExhausted)
@@ -191,95 +199,94 @@ class _GpsDegradedBannerState extends ConsumerState<GpsDegradedBanner> {
 
   Widget _pill(
     BuildContext context, {
+    required bool degradedNow,
     required bool passiveWaiting,
     required bool awaitingEngine,
     required bool recoveryExhausted,
   }) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    // A compact floating pill on a neutral/informational surface (not the
-    // error surface the pause pill uses) — the trip is fine, it's just
-    // running on GPS. No Resume / End: recording continues automatically.
-    return Material(
-      key: const Key('gpsDegradedBanner'),
-      color: theme.colorScheme.secondaryContainer,
-      elevation: 3,
-      borderRadius: AppRadius.xl,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-            Icon(
-              // A steady "fix held" glyph for the busy reconnect, a quieter
-              // "still listening" glyph once we've dropped to the passive
-              // wait, and the key for an engine that is simply off.
-              awaitingEngine
-                  ? Icons.key_off_outlined
-                  : recoveryExhausted
-                      ? Icons.link_off
-                      : passiveWaiting
-                          ? Icons.bluetooth_searching
-                          : Icons.gps_fixed,
-              size: 18,
-              color: theme.colorScheme.onSecondaryContainer,
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                awaitingEngine
-                    ? l.obd2WaitingForEngineBanner
-                    : recoveryExhausted
-                        ? l.obd2AdapterNotRespondingBanner
-                        : passiveWaiting
-                            ? (l.obd2GpsDegradedPassiveWaitingBanner)
-                            : (l.obd2GpsDegradedBannerTitle),
-                key: const Key('gpsDegradedBannerText'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSecondaryContainer,
-                ),
+    // Informational surface, not an error: GPS capture continues. Keep
+    // the text separate from the action so translations and large text
+    // cannot push the reset button or message outside the available width.
+    return Semantics(
+      liveRegion: true,
+      child: Material(
+        key: const Key('gpsDegradedBanner'),
+        color: theme.colorScheme.secondaryContainer,
+        borderRadius: AppRadius.xl,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    awaitingEngine
+                        ? Icons.key_off_outlined
+                        : recoveryExhausted
+                            ? Icons.link_off
+                            : passiveWaiting
+                                ? Icons.bluetooth_searching
+                                : Icons.gps_fixed,
+                    size: 18,
+                    color: theme.colorScheme.onSecondaryContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      awaitingEngine
+                          ? l.obd2WaitingForEngineBanner
+                          : recoveryExhausted
+                              ? l.obd2AdapterNotRespondingBanner
+                              : passiveWaiting
+                                  ? l.obd2GpsDegradedPassiveWaitingBanner
+                                  : l.obd2GpsDegradedBannerTitle,
+                      key: const Key('gpsDegradedBannerText'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSecondaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-            if (!awaitingEngine) ...[
-              const SizedBox(width: 4),
-              // #3781 (Epic #3775) — the reset lived only in the kebab
-              // overflow; the moment the user actually needs it is THIS
-              // banner. Recording is never interrupted: the reset recycles
-              // the link through the supervisor's single flight and the
-              // trip re-binds when the fresh link reaches ready.
-              // #3860 — absent while the engine is off: nothing to reset.
-              TextButton(
-                key: const Key('gpsDegradedBannerReset'),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  foregroundColor: theme.colorScheme.onSecondaryContainer,
+              if (!awaitingEngine)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    key: const Key('gpsDegradedBannerReset'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                      foregroundColor: theme.colorScheme.onSecondaryContainer,
+                    ),
+                    // Never reset a recovered connection during visual grace.
+                    onPressed: _resetBusy || !degradedNow ? null : _runReset,
+                    child: _resetBusy
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(l.obd2ResetConnection),
+                  ),
                 ),
-                onPressed: _resetBusy ? null : _runReset,
-                child: _resetBusy
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(l.obd2ResetConnection),
+              // Manual reset is the action left after recovery is
+              // exhausted. Do not start a parallel or stale reset timer.
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Obd2AutoReset(
+                  armed: degradedNow &&
+                      !awaitingEngine &&
+                      !recoveryExhausted &&
+                      !_resetBusy,
+                  foreground: theme.colorScheme.onSecondaryContainer,
+                ),
               ),
             ],
-              ],
-            ),
-            // #3963 — the reset runs ITSELF five seconds after this pill
-            // appears: the driver must not reach for the phone. The
-            // button above stays for a stopped car that wants it now.
-            // Nothing is armed while the engine is off — there is
-            // nothing to reset then.
-            Obd2AutoReset(
-              armed: !awaitingEngine && !_resetBusy,
-              foreground: theme.colorScheme.onSecondaryContainer,
-            ),
-          ],
+          ),
         ),
       ),
     );

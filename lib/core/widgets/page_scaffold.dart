@@ -90,6 +90,10 @@ class PageScaffold extends ConsumerWidget {
   /// this false only for a body that cannot tolerate painting there.
   final bool bodyBehindBottomBar;
 
+  /// Keep safety-critical controls visible even in the shell's maximum
+  /// screen mode (e.g. Stop/Cancel during trip recording).
+  final bool keepChromeVisible;
+
   /// Optional FAB. Passed through to [Scaffold.floatingActionButton].
   final Widget? floatingActionButton;
 
@@ -147,6 +151,7 @@ class PageScaffold extends ConsumerWidget {
     this.actions,
     this.bodyPadding,
     this.bodyBehindBottomBar = true,
+    this.keepChromeVisible = false,
     this.floatingActionButton,
     this.floatingActionButtonLocation,
     this.leading,
@@ -174,7 +179,8 @@ class PageScaffold extends ConsumerWidget {
     // for a title the user is not reading. The status bar itself stays
     // (transparent, over the content — #4101): this hides the APP's
     // chrome, never the system's, and nothing enters immersive mode.
-    final chromeHidden = ref.watch(shellBarHiddenProvider);
+    final shellChromeHidden = ref.watch(shellBarHiddenProvider);
+    final chromeHidden = shellChromeHidden && !keepChromeVisible;
     final appBar = AppBar(
       title: titleWidget ?? Semantics(header: true, child: Text(title!)),
       actions: actions,

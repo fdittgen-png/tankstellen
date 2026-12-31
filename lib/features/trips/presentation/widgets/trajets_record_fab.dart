@@ -53,34 +53,45 @@ class _TrajetsRecordFabState extends ConsumerState<TrajetsRecordFab> {
     super.dispose();
   }
 
+  // A fast double tap, or an active trip appearing during GPS startup,
+  // must not push multiple recording screens or begin a second session.
+  bool _openingRecordingRoute = false;
+
   Future<void> _onStartRecording() async {
-    // #2274 concern 2 — re-entrancy guard. A connecting start is already
-    // in flight (the recording screen is up in its connecting view), so
-    // ignore a second CTA tap. The visible progress now lives on the
-    // recording screen rather than an inline card on this tab.
-    if (ref.read(tripRecordingProvider).isConnecting) return;
+    if (_openingRecordingRoute) return;
+    _openingRecordingRoute = true;
+    try {
+      await _startOrOpenRecording();
+    } finally {
+      _openingRecordingRoute = false;
+    }
+  }
+
+  Future<void> _openRecordingRoute() async {
+    if (!mounted) return;
+    await Navigator.of(context).push<TripSaveResult?>(
+      MaterialPageRoute(builder: (_) => const TripRecordingScreen()),
+    );
+  }
+
+  Future<void> _startOrOpenRecording() async {
+    final current = ref.read(tripRecordingProvider);
+    // Session ownership takes priority over the current feature setting.
+    // A user returning during a drop, GPS degradation or a pending start
+    // must reopen that session, not start a new one or be locked out.
+    if (current.isActive || current.isConnecting || current.isSaving) {
+      await _openRecordingRoute();
+      return;
+    }
+
     final notifier = ref.read(tripRecordingProvider.notifier);
     // #2025 — when the user has disabled "Require OBD2 for trip
-    // recording" in feature management, bypass the adapter picker
-    // and start a GPS-only trajet immediately. The recording screen
-    // displays distance + speed from Geolocator; engine fields stay
-    // null and the persisted trip carries `kind: TripKind.gpsOnly`.
+    // recording", start a GPS-only trip.
     final flags = ref.read(enabledFeaturesProvider);
     final obd2Required = flags.contains(Feature.obd2Optional);
     if (!obd2Required) {
       await notifier.startGpsOnly();
-      if (!mounted) return;
-      await Navigator.of(context).push<TripSaveResult?>(
-        MaterialPageRoute(builder: (_) => const TripRecordingScreen()),
-      );
-      return;
-    }
-    // A trajet already running in the background — just jump back into
-    // the live recording screen without re-connecting.
-    if (ref.read(tripRecordingProvider).isActive) {
-      await Navigator.of(context).push<TripSaveResult?>(
-        MaterialPageRoute(builder: (_) => const TripRecordingScreen()),
-      );
+      await _openRecordingRoute();
       return;
     }
     // #2274 concern 2 — start-now-connect-later. Enter the transient
@@ -125,9 +136,7 @@ class _TrajetsRecordFabState extends ConsumerState<TrajetsRecordFab> {
         },
       ),
     );
-    await Navigator.of(context).push<TripSaveResult?>(
-      MaterialPageRoute(builder: (_) => const TripRecordingScreen()),
-    );
+    await _openRecordingRoute();
   }
 
   @override
@@ -150,17 +159,22 @@ class _TrajetsRecordFabState extends ConsumerState<TrajetsRecordFab> {
     final isConnecting = ref.watch(
       tripRecordingProvider.select((s) => s.isConnecting),
     );
+    final isSaving = ref.watch(
+      tripRecordingProvider.select((s) => s.isSaving),
+    );
     return FloatingActionButton.extended(
       key: const Key('trajets_start_recording_button'),
-      onPressed: isConnecting ? null : _onStartRecording,
+      onPressed: _onStartRecording,
       icon: Icon(
-        isRecordingActive || isConnecting
+        isRecordingActive || isConnecting || isSaving
             ? Icons.visibility
             : Icons.fiber_manual_record,
       ),
       label: Text(
         isConnecting
             ? (l.tripStartProgressConnectingAdapter)
+            : isSaving
+            ? (l.tripRecordingSavingTitle)
             : isRecordingActive
             ? (l.trajetsResumeRecordingButton)
             : (l.trajetsStartRecordingButton),

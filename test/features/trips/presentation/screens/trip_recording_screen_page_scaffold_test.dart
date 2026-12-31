@@ -4,6 +4,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tankstellen/core/widgets/page_scaffold.dart';
+import 'package:tankstellen/app/shell/shell_bar_visibility.dart';
+import 'package:tankstellen/features/feature_management/api.dart';
+import 'package:tankstellen/features/trips/presentation/widgets/trajets_record_fab.dart';
 import 'package:tankstellen/features/trips/domain/cold_start_baselines.dart';
 import 'package:tankstellen/features/trips/domain/situation_classifier.dart';
 import 'package:tankstellen/features/trips/presentation/screens/trip_recording_screen.dart';
@@ -19,11 +22,41 @@ import '../../../../helpers/pump_app.dart';
 /// pin toggle all flow through `PageScaffold.actions`, so their keys
 /// must remain findable after the migration.
 class _FakeTripRecording extends TripRecording {
-  final TripRecordingState _initial;
+  TripRecordingState _initial;
   _FakeTripRecording(this._initial);
+
+  int resumeCalls = 0;
+  int gpsStarts = 0;
+  int cancels = 0;
 
   @override
   TripRecordingState build() => _initial;
+
+  @override
+  void resume() => resumeCalls++;
+
+  @override
+  Future<Never> startGpsOnly() async {
+    gpsStarts++;
+    throw StateError('An existing session must not start another trip');
+  }
+
+  @override
+  void cancelConnecting() {
+    cancels++;
+    _initial = const TripRecordingState();
+    state = _initial;
+  }
+}
+
+class _HiddenShellBar extends ShellBarHidden {
+  @override
+  bool build() => true;
+}
+
+class _GpsOnlyFlags extends FeatureFlags {
+  @override
+  Set<Feature> build() => <Feature>{};
 }
 
 class _FakeWakelockFacade implements WakelockFacade {
@@ -89,5 +122,83 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('tripPinButton')), findsOneWidget);
     });
+    testWidgets('hidden shell chrome cannot hide Stop or drop Resume',
+        (tester) async {
+      final fake = _FakeTripRecording(
+        const TripRecordingState(phase: TripRecordingPhase.pausedDueToDrop),
+      );
+      await pumpApp(
+        tester,
+        const TripRecordingScreen(),
+        overrides: [
+          tripRecordingProvider.overrideWith(() => fake),
+          shellBarHiddenProvider.overrideWith(_HiddenShellBar.new),
+          wakelockFacadeProvider.overrideWithValue(_FakeWakelockFacade()),
+          recordingProfileOverride() as Object,
+        ],
+      );
+      final stop = find.byKey(const Key('tripStopButton'));
+      final resume = find.byKey(const Key('tripPauseButton'));
+      expect(stop.hitTestable(), findsOneWidget);
+      expect(resume.hitTestable(), findsOneWidget);
+      expect(tester.widget<IconButton>(resume).tooltip, 'Resume');
+      await tester.tap(resume);
+      await tester.pump();
+      expect(fake.resumeCalls, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('GPS-only setting does not restart an existing dropped trip',
+        (tester) async {
+      final fake = _FakeTripRecording(
+        const TripRecordingState(phase: TripRecordingPhase.pausedDueToDrop),
+      );
+      await pumpApp(
+        tester,
+        const TrajetsRecordFab(),
+        overrides: [
+          tripRecordingProvider.overrideWith(() => fake),
+          enabledFeaturesProvider.overrideWith(_GpsOnlyFlags.new),
+          wakelockFacadeProvider.overrideWithValue(_FakeWakelockFacade()),
+          recordingProfileOverride() as Object,
+        ],
+      );
+      await tester.tap(find.byKey(const Key('trajets_start_recording_button')));
+      await tester.pumpAndSettle();
+      expect(fake.gpsStarts, 0);
+      expect(find.byType(TripRecordingScreen), findsOneWidget);
+      expect(find.byKey(const Key('tripStopButton')).hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('return to an in-flight connection and cancel from toolbar',
+        (tester) async {
+      final fake = _FakeTripRecording(
+        const TripRecordingState(phase: TripRecordingPhase.connecting),
+      );
+      await pumpApp(
+        tester,
+        const TrajetsRecordFab(),
+        overrides: [
+          tripRecordingProvider.overrideWith(() => fake),
+          enabledFeaturesProvider.overrideWith(_GpsOnlyFlags.new),
+          shellBarHiddenProvider.overrideWith(_HiddenShellBar.new),
+          wakelockFacadeProvider.overrideWithValue(_FakeWakelockFacade()),
+          recordingProfileOverride() as Object,
+        ],
+      );
+      await tester.tap(find.byKey(const Key('trajets_start_recording_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(TripRecordingScreen), findsOneWidget);
+      final cancel = find.byKey(const Key('tripStopButton'));
+      expect(cancel.hitTestable(), findsOneWidget);
+      expect(tester.widget<IconButton>(cancel).tooltip, 'Cancel');
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(fake.cancels, 1);
+      expect(fake.gpsStarts, 0);
+      expect(find.byType(TripRecordingScreen), findsNothing);
+    });
+
   });
 }

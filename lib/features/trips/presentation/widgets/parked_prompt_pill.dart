@@ -19,8 +19,8 @@ import '../../providers/trip_recording_provider.dart';
 /// the session (some drivers wait in the car on purpose). Auto-record
 /// trips never show it — they end themselves on the same condition.
 ///
-/// Floats in the recording banner's overlay Stack like the drop pills
-/// (#3545): zero-size when idle, only the pill claims hits.
+/// Lives in the recording banner's reserved notice lane; zero-size
+/// when idle and never overlays the route controls.
 class ParkedPromptPill extends ConsumerWidget {
   const ParkedPromptPill({super.key});
 
@@ -36,7 +36,6 @@ class ParkedPromptPill extends ConsumerWidget {
       child: Material(
         key: const Key('parkedPromptPill'),
         color: theme.colorScheme.tertiaryContainer,
-        elevation: 3,
         borderRadius: AppRadius.xl,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
@@ -63,14 +62,15 @@ class ParkedPromptPill extends ConsumerWidget {
                   ),
                 ],
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.start,
+                spacing: 4,
                 children: [
                   TextButton(
                     key: const Key('parkedPromptKeep'),
                     style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
                       foregroundColor: theme.colorScheme.onTertiaryContainer,
                     ),
                     onPressed: () => ref
@@ -81,7 +81,8 @@ class ParkedPromptPill extends ConsumerWidget {
                   FilledButton.tonal(
                     key: const Key('parkedPromptStop'),
                     style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
                     ),
                     onPressed: () =>
                         ref.read(tripRecordingProvider.notifier).stop(),

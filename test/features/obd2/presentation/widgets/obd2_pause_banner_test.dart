@@ -155,6 +155,42 @@ void main() {
       expect(fake.resumeCalls, 0);
     });
 
+    testWidgets('384dp French at 2x wraps all actions and End is reachable',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(384, 824);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final fake = _FakeTripRecording(
+        const TripRecordingState(phase: TripRecordingPhase.pausedDueToDrop),
+      );
+      await pumpScaledApp(
+        tester,
+        const _Host(),
+        locale: const Locale('fr'),
+        textScaleFactor: 2,
+        overrides: [tripRecordingProvider.overrideWith(() => fake)],
+      );
+
+      for (final key in [
+        'obd2PauseBannerEnd',
+        'obd2PauseBannerResume',
+        'obd2PauseBannerReset',
+      ]) {
+        final action = find.byKey(Key(key));
+        expect(action.hitTestable(), findsOneWidget);
+        final rect = tester.getRect(action);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(384));
+        expect(rect.height, greaterThanOrEqualTo(48));
+      }
+      await tester.tap(find.byKey(const Key('obd2PauseBannerEnd')));
+      await tester.pump();
+      expect(fake.stopCalls, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('disappears when phase returns to recording', (tester) async {
       final fake = _FakeTripRecording(
         const TripRecordingState(phase: TripRecordingPhase.pausedDueToDrop),

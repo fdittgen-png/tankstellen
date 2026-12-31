@@ -33,11 +33,11 @@ import 'trip_recording_pip_view.dart';
 /// #3959).
 ///
 /// It is mounted through `MaterialApp.builder`, so it sits above every
-/// screen. It claims **no layout height**: it arms the always-on recording
+/// screen. In healthy recording it adds no app chrome. It arms the always-on
 /// side-effects (iOS Live Activity sync, the OBD2 fuel-level and odometer
 /// trackers), owns the Picture-in-Picture branch — the reduced tile IS this
-/// widget — floats the transient pause / GPS-degraded / parked pills over
-/// the content, and shows the ambient OBD2 status dot on a 24 dp strip when
+/// widget — reserves a bounded notice lane for pause / GPS-degraded / parked status
+/// without covering controls, and shows the ambient OBD2 status dot on a 24 dp strip when
 /// NO trip is running.
 ///
 /// #3959 — the band-coloured efficiency strip it used to draw during a
@@ -63,6 +63,7 @@ class TripRecordingBanner extends ConsumerWidget {
           situation: s.situation,
           band: s.band,
           liveDeltaFraction: s.liveDeltaFraction,
+          parkedPromptDue: s.parkedPromptDue,
         )));
     // Re-assembled projection carrying exactly the rendered fields —
     // keeps TripRecordingBannerContent/_semanticsLabel signatures (and
@@ -73,6 +74,7 @@ class TripRecordingBanner extends ConsumerWidget {
       situation: view.situation,
       band: view.band,
       liveDeltaFraction: view.liveDeltaFraction,
+      parkedPromptDue: view.parkedPromptDue,
     );
     final obd2 = ref.watch(obd2ConnectionStatusProvider);
 
@@ -189,77 +191,82 @@ class TripRecordingBanner extends ConsumerWidget {
     final reconnectState = ref.watch(obd2ReconnectProvider);
     final reconnectVisible = reconnectState == Obd2LinkState.reconnecting;
 
-    // When no trip is active: show a thin strip carrying only the
-    // OBD2 status dot — and only when there's an adapter remembered
-    // (otherwise the dot itself collapses to zero size). First-run
-    // users with nothing configured see no chrome at all.
-    if (!state.isActive) {
-      // #3019/#3505 — a drop while idle still surfaces its (ambient dot /
-      // terminal strip) chrome even when no paired-adapter indicator shows.
-      if (!obd2.hasVisibleIndicator && !reconnectVisible) return child;
-      return Column(
-        children: [
-          const SafeArea(
-            bottom: false,
-            child: SizedBox(
-              height: 24,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: EdgeInsets.only(right: 8),
-                  child: Obd2StatusDot(),
+    // The global wrapper must never draw over the actual Navigator, its
+    // app bars, modal controls or system status bar. Reserve a bounded,
+    // scrollable lane *in flow* while a notice is present instead. A
+    // healthy recording still adds no app chrome. Keep the child in the
+    // same Expanded slot across phases so a reconnect cannot remount the
+    // navigation subtree. Consume the status-bar inset once (not again
+    // inside the nested AppBar).
+    final idleIndicator =
+        !state.isActive && (obd2.hasVisibleIndicator || reconnectVisible);
+    final paused = state.phase == TripRecordingPhase.pausedDueToDrop;
+    return SafeArea(
+      top: state.isActive || idleIndicator,
+      bottom: false,
+      left: false,
+      right: false,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (state.isActive)
+              ConstrainedBox(
+                key: const Key('recordingNoticeLane'),
+                // Even at large accessibility text sizes or in landscape,
+                // the route keeps the majority of the available height.
+                // Long notices scroll independently rather than moving
+                // the Stop/Back controls off-screen.
+                constraints: BoxConstraints(
+                  maxHeight: constraints.maxHeight * 0.4,
                 ),
-              ),
-            ),
-          ),
-          // #3529 — the reconnect loop is ambient-only now (the pulsing
-          // status dot above); the terminal "tap to retry" strip and the
-          // wedge-recovery hint died with their subsystems (#3527: the
-          // supervisor has no dead-end states to advertise).
-          Expanded(child: child),
-        ],
-      );
-    }
-
-    // #3959 — a RECORDING claims no chrome above the app. The ambient
-    // efficiency signal the strip used to carry is now the recording
-    // form's own band header ([LiveBandHeader]) and, when the app is
-    // reduced, the PiP tile's background — both `bandPalette`, so the
-    // colour vocabulary is unchanged; what is gone is ~40 dp taken from
-    // every screen for the length of the drive. Getting back into the
-    // running trip is the Trajets FAB ("Resume recording") and the
-    // foreground-service notification, both of which already do it.
-    //
-    // The floating pills stay: they are transient warnings ABOUT the
-    // recording, they claim no layout height, and only the pill itself
-    // takes hits.
-    return Stack(
-      children: [
-        child,
-        // #3545 — the drop/degraded status floats OVER the content instead
-        // of being inserted as a row: every appear/disappear used to reflow
-        // the whole screen below (forms visibly jumped on each reconnect
-        // cycle). Both pills render zero-size when idle and are mutually
-        // exclusive (#797 pausedDueToDrop vs #2565 degradedGpsOnly).
-        const Positioned(
-          top: 8,
-          left: 12,
-          right: 12,
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: Obd2PauseBanner(),
-          ),
+                child: SafeArea(
+                  top: false,
+                  bottom: false,
+                  child: SingleChildScrollView(
+                    primary: false,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // One notice at a time: an actual recording pause
+                        // wins over the parked prompt and GPS information.
+                        // Keep the GPS widget mounted for its debounce/grace
+                        // state machine; Offstage removes hits and semantics.
+                        Offstage(
+                          offstage: !paused,
+                          child: const Obd2PauseBanner(),
+                        ),
+                        Offstage(
+                          offstage: paused || !state.parkedPromptDue,
+                          child: const ParkedPromptPill(),
+                        ),
+                        Offstage(
+                          offstage: paused || state.parkedPromptDue,
+                          child: const GpsDegradedBanner(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else if (idleIndicator)
+              const SizedBox(
+                height: 24,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: EdgeInsets.only(right: 8),
+                    child: Obd2StatusDot(),
+                  ),
+                ),
+              )
+            else
+              const SizedBox.shrink(),
+            Expanded(child: child),
+          ],
         ),
-        const Positioned(
-          top: 8,
-          left: 12,
-          right: 12,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            GpsDegradedBanner(),
-            ParkedPromptPill(), // #3862 — stacks under the engine pill
-          ]),
-        ),
-      ],
+      ),
     );
   }
 
