@@ -665,11 +665,11 @@ void main() {
           find.byKey(const Key('trajets_start_recording_button')),
         );
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 600));
 
         // No pre-warm hit (no pinned MAC) → the picker sheet opens and no
         // service reached start().
-        expect(find.text('Pick an OBD2 adapter'), findsOneWidget);
+        expect(find.text('Pick an OBD2 adapter').hitTestable(), findsOneWidget);
         expect(notifier.startServiceCallCount, 0);
       },
     );
@@ -924,10 +924,10 @@ void main() {
           find.byKey(const Key('trajets_start_recording_button')),
         );
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 600));
 
         // Falls back to the picker sheet; no service reached start().
-        expect(find.text('Pick an OBD2 adapter'), findsOneWidget);
+        expect(find.text('Pick an OBD2 adapter').hitTestable(), findsOneWidget);
         expect(notifier.startServiceCallCount, 0);
       },
     );
@@ -982,31 +982,44 @@ void main() {
   // #2274 concern 2 — start-now-connect-later moved the visible
   // progress onto the recording screen (pushed immediately in a
   // connecting state). The tab CTA reflects the connecting phase by
-  // disabling + relabelling so a glance at the tab matches.
+  // relabelling and keeping an enabled return path for cancellation.
   group('TrajetsTab — connecting-phase CTA (#2274 concern 2)', () {
     testWidgets(
-      'a connecting trip disables the CTA and shows the connecting label',
+      'a connecting trip CTA reopens the existing recording for cancellation',
       (tester) async {
+        final connection = _RecordingFakeConnection();
         await _pumpTab(
           tester,
           vehicleId: null,
           trips: const [],
           recordingFactory: () => _ConnectingTrip(),
+          obd2Connection: connection,
         );
         await tester.pump();
 
         // The inline progress card no longer exists on the tab.
         expect(find.byKey(const Key('trajets_start_progress')), findsNothing);
-        // CTA relabelled + disabled while connecting.
+        // CTA relabelled but remains enabled so the user can reopen it.
         expect(find.text('Connecting to OBD2 adapter…'), findsOneWidget);
         final button = tester.widget<FloatingActionButton>(
           find.byKey(const Key('trajets_start_recording_button')),
         );
         expect(
           button.onPressed,
-          isNull,
-          reason: 'CTA is disabled while a start is connecting',
+          isNotNull,
+          reason: 'CTA reopens an existing start instead of starting a second',
         );
+        await tester.tap(find.byKey(const Key('trajets_start_recording_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byKey(const Key('tripStopButton')).hitTestable(), findsOneWidget);
+        expect(tester.widget<IconButton>(find.byKey(const Key('tripStopButton'))).tooltip, 'Cancel');
+        expect(find.text('Pick an OBD2 adapter'), findsNothing);
+        expect(connection.connectByMacTransportAwareCalls, isEmpty);
+        expect(connection.connectByMacDirectCalls, isEmpty);
+        await tester.tap(find.byKey(const Key('tripStopButton')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('tripStopButton')), findsNothing);
       },
     );
   });

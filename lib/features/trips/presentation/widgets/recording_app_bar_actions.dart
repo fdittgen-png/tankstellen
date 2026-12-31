@@ -29,6 +29,7 @@ class RecordingAppBarActions extends StatelessWidget {
     required this.pinned,
     required this.pipSupported,
     required this.isActive,
+    this.isConnecting = false,
     required this.isPaused,
     required this.stopping,
     required this.onTogglePin,
@@ -48,6 +49,9 @@ class RecordingAppBarActions extends StatelessWidget {
 
   /// Whether the trip is actively recording (gates Pause / Stop).
   final bool isActive;
+
+  /// A pending connection can be cancelled from the same primary control.
+  final bool isConnecting;
 
   /// Whether the trip is currently paused (drives the Pause↔Resume icon).
   final bool isPaused;
@@ -92,13 +96,13 @@ class RecordingAppBarActions extends StatelessWidget {
           key: const Key('tripPauseButton'),
           icon: Icon(isPaused ? Icons.play_arrow : Icons.pause),
           tooltip: isPaused ? (l.tripResume) : (l.tripPause),
-          onPressed: isActive ? onTogglePause : null,
+          onPressed: isActive && !stopping ? onTogglePause : null,
         ),
         IconButton(
           key: const Key('tripStopButton'),
-          icon: const Icon(Icons.stop_circle_outlined),
-          tooltip: l.tripStop,
-          onPressed: stopping || !isActive ? null : onStop,
+          icon: Icon(isConnecting ? Icons.close : Icons.stop_circle_outlined),
+          tooltip: isConnecting ? l.cancel : l.tripStop,
+          onPressed: stopping || (!isActive && !isConnecting) ? null : onStop,
         ),
         // Pin / Help / PiP collapse into one kebab so the title keeps room.
         PopupMenuButton<_RecordingOverflowAction>(
@@ -145,6 +149,7 @@ class RecordingAppBarActions extends StatelessWidget {
             PopupMenuItem<_RecordingOverflowAction>(
               key: const Key('tripResetConnectionButton'),
               value: _RecordingOverflowAction.resetLink,
+              enabled: !stopping && (isActive || isConnecting),
               child: _MenuRow(
                 icon: Icons.restart_alt,
                 label: l.obd2ResetConnection,

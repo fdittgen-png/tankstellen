@@ -61,6 +61,25 @@ mixin _TripRecordingBuild on _TripRecordingEventHandlers {
             next == TripRecordingPhase.recording) {
           _pin.maybeApplyAutoPin();
         }
+        // A stop from the global notice (or a controller auto-finish)
+        // must not strand the recording form with disabled controls. The
+        // toolbar's own stop already owns its save-result navigation.
+        if (!_stopping &&
+            (next == TripRecordingPhase.finished ||
+                next == TripRecordingPhase.idle) &&
+            previous != null &&
+            previous != TripRecordingPhase.idle &&
+            previous != TripRecordingPhase.finished &&
+            previous != TripRecordingPhase.connecting) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _stopping ||
+                ref.read(tripRecordingProvider).phase != next ||
+                ModalRoute.of(context)?.isCurrent != true) {
+              return;
+            }
+            leaveRecordingRoute<TripSaveResult?>(context);
+          });
+        }
       },
     );
 
@@ -132,7 +151,8 @@ mixin _TripRecordingBuild on _TripRecordingEventHandlers {
         // #2274 concern 2 — the connecting view is up while the link
         // warms; title it accordingly rather than "Recording".
         ? (l.tripRecordingConnectingTitle)
-        : state.phase == TripRecordingPhase.paused
+        : (state.phase == TripRecordingPhase.paused ||
+            state.phase == TripRecordingPhase.pausedDueToDrop)
         ? (l.tripBannerPaused)
         // #3916 — a short title that fits beside pause / stop / overflow.
         : (l.tripRecordingScreenTitle);
@@ -144,77 +164,95 @@ mixin _TripRecordingBuild on _TripRecordingEventHandlers {
     // slot. `excludeFromSemantics: true` keeps the title out of the
     // accessibility tap-target audit (it's a developer-only hidden
     // gesture; the title was always a non-tappable header).
-    return PageScaffold(
-      titleWidget: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        onTap: _bumpDebugTapCount,
-        // #3916 — shrink-to-fit, never an ellipsis: the title must read
-        // whole beside the actions under a text-expansion locale.
-        child: Semantics(
-          header: true,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(title, maxLines: 1, softWrap: false),
-          ),
-        ),
-      ),
-      leading: IconButton(
-        icon: const Icon(Icons.arrow_back),
-        tooltip: l.tooltipBack,
-        // Back from the recording screen DOES NOT stop the trip —
-        // it stays alive via the provider. The banner is the
-        // user's way back in. #1273 — first back-out while
-        // recording fires a one-time tooltip pointing at the banner.
-        onPressed: _onBackPressed,
-      ),
-      // #2764 — the 5 inline IconButtons truncated the title to "Enr…".
-      // Pause + Stop stay primary; Pin / Help / PiP fold into a single
-      // overflow kebab (see [RecordingAppBarActions]).
-      actions: [
-              RecordingAppBarActions(
-                pinned: _pin.isPinned,
-                pipSupported: _pip.isSupported,
-                isActive: state.isActive,
-                isPaused: state.phase == TripRecordingPhase.paused,
-                stopping: _stopping,
-                onTogglePin: _pin.toggle,
-                onShowPinHelp: _showPinHelp,
-                onEnterPip: () => _pip.enterPip(),
-                onTogglePause: _togglePause,
-                onStop: _onStop,
-                // #3678 — shared reset run (guarded, honest snackbar).
-                onResetConnection: () => runObd2ConnectionReset(context, ref),
-              ),
-            ],
-      bodyPadding: EdgeInsets.zero,
-      // #1395 — wrap the body in a Stack so the diagnostic overlay
-      // can float above the live recording / summary content. The
-      // overlay self-hides as a [SizedBox.shrink] when neither
-      // `kDebugMode` nor [obd2DebugOverlayProvider] is set, so the
-      // wrap is zero-cost in production builds where the flag is off.
-      body: Stack(
-        children: [
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // #1423 phase 5 — persistent banner shown only when
-                  // the active vehicle's broken-MAP belief is at or
-                  // above 0.9. Self-hides as [SizedBox.shrink] for
-                  // every other band so the layout pays nothing in
-                  // the common case.
-                  const BrokenMapBanner(),
-                  Expanded(child: TripRecordingBody(state: state)),
-                ],
-              ),
+    return PopScope<TripSaveResult?>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && mounted &&
+            ref.read(tripRecordingProvider).isConnecting) {
+          ref.read(tripRecordingProvider.notifier).cancelConnecting();
+        }
+      },
+      child: PageScaffold(
+        // Safety-critical controls may never disappear with shell chrome.
+        keepChromeVisible: true,
+        titleWidget: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: _bumpDebugTapCount,
+          // #3916 — shrink-to-fit, never an ellipsis: the title must read
+          // whole beside the actions under a text-expansion locale.
+          child: Semantics(
+            header: true,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(title, maxLines: 1, softWrap: false),
             ),
           ),
-          const Obd2BreadcrumbOverlay(),
-        ],
+        ),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: l.tooltipBack,
+          // Back from the recording screen DOES NOT stop the trip —
+          // it stays alive via the provider. The banner is the
+          // user's way back in. #1273 — first back-out while
+          // recording fires a one-time tooltip pointing at the banner.
+          onPressed: _onBackPressed,
+        ),
+        // #2764 — the 5 inline IconButtons truncated the title to "Enr…".
+        // Pause + Stop stay primary; Pin / Help / PiP fold into a single
+        // overflow kebab (see [RecordingAppBarActions]).
+        actions: [
+                RecordingAppBarActions(
+                  pinned: _pin.isPinned,
+                  pipSupported: _pip.isSupported,
+                  isActive: state.isActive,
+                  isConnecting: state.isConnecting,
+                  isPaused: state.phase == TripRecordingPhase.paused ||
+                      state.phase == TripRecordingPhase.pausedDueToDrop,
+                  stopping: _stopping || ref.watch(recordingStopBusyProvider),
+                  onTogglePin: _pin.toggle,
+                  onShowPinHelp: _showPinHelp,
+                  onEnterPip: () => _pip.enterPip(),
+                  onTogglePause: _togglePause,
+                  onStop: _onStop,
+                  // #3678 — shared reset run (guarded, honest snackbar).
+                  onResetConnection: () {
+                    final current = ref.read(tripRecordingProvider);
+                    if (!_stopping && !ref.read(recordingStopBusyProvider) &&
+                        (current.isActive || current.isConnecting)) {
+                      unawaited(runObd2ConnectionReset(context, ref));
+                    }
+                  },
+                ),
+              ],
+        bodyPadding: EdgeInsets.zero,
+        // #1395 — wrap the body in a Stack so the diagnostic overlay
+        // can float above the live recording / summary content. The
+        // overlay self-hides as a [SizedBox.shrink] when neither
+        // `kDebugMode` nor [obd2DebugOverlayProvider] is set, so the
+        // wrap is zero-cost in production builds where the flag is off.
+        body: Stack(
+          children: [
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // #1423 phase 5 — persistent banner shown only when
+                    // the active vehicle's broken-MAP belief is at or
+                    // above 0.9. Self-hides as [SizedBox.shrink] for
+                    // every other band so the layout pays nothing in
+                    // the common case.
+                    const BrokenMapBanner(),
+                    Expanded(child: TripRecordingBody(state: state)),
+                  ],
+                ),
+              ),
+            ),
+            const Obd2BreadcrumbOverlay(),
+          ],
+        ),
       ),
     );
   }

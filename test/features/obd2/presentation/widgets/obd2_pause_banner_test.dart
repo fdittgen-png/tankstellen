@@ -1,12 +1,16 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tankstellen/features/obd2/presentation/widgets/obd2_pause_banner.dart';
 import 'package:tankstellen/features/trips/providers/trip_recording_provider.dart';
+import 'package:tankstellen/features/trips/providers/pending_trip_save_retry_provider.dart';
 
 import '../../../../helpers/pump_app.dart';
+import '../../../../helpers/silence_error_logger.dart';
 
 /// Fake notifier lets tests flip the phase imperatively while
 /// counting how often the banner's Resume / End actions wire through
@@ -20,6 +24,7 @@ class _FakeTripRecording extends TripRecording {
   TripRecordingState _initial;
   int resumeCalls = 0;
   int stopCalls = 0;
+  Completer<StoppedTripResult>? pendingStop;
 
   @override
   TripRecordingState build() => _initial;
@@ -40,6 +45,7 @@ class _FakeTripRecording extends TripRecording {
   @override
   Future<StoppedTripResult> stop({bool automatic = false}) async {
     stopCalls++;
+    if (pendingStop != null) return pendingStop!.future;
     return const StoppedTripResult.empty();
   }
 }
@@ -59,6 +65,7 @@ class _Host extends StatelessWidget {
 }
 
 void main() {
+  silenceErrorLoggerSpool();
   group('Obd2PauseBanner (#797 phase 2)', () {
     testWidgets('not visible when phase is recording', (tester) async {
       final fake = _FakeTripRecording(
@@ -153,6 +160,74 @@ void main() {
       await tester.pumpAndSettle();
       expect(fake.stopCalls, 1);
       expect(fake.resumeCalls, 0);
+    });
+
+    testWidgets('duplicate End taps share one flight and failed save is honest',
+        (tester) async {
+      final fake = _FakeTripRecording(const TripRecordingState(
+        phase: TripRecordingPhase.pausedDueToDrop,
+        recoveryExhausted: true,
+      ))..pendingStop = Completer<StoppedTripResult>();
+      await pumpApp(tester, const _Host(), overrides: [
+        tripRecordingProvider.overrideWith(() => fake),
+        pendingTripSaveRetryProvider.overrideWithValue(() async => 1),
+      ]);
+      expect(find.byKey(const Key('obd2AutoResetPending')), findsNothing);
+      final end = find.byKey(const Key('obd2PauseBannerEnd'));
+      await tester.tap(end);
+      await tester.tap(end);
+      await tester.pump();
+      expect(fake.stopCalls, 1);
+      expect(tester.widget<FilledButton>(end).onPressed, isNull);
+      final resume = find.byKey(const Key('obd2PauseBannerResume'));
+      expect(tester.widget<TextButton>(resume).onPressed, isNull);
+      fake.pendingStop!.complete(StoppedTripResult(
+        summary: const StoppedTripResult.empty().summary,
+        odometerStartKm: null,
+        odometerLatestKm: null,
+        saveFailed: true,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byKey(const Key('tripSaveFailedSnackBar')), findsOneWidget);
+      expect(find.byKey(const Key('tripSavedSnackBar')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('384dp French at 2x wraps all actions and End is reachable',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(384, 824);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final fake = _FakeTripRecording(
+        const TripRecordingState(phase: TripRecordingPhase.pausedDueToDrop),
+      );
+      await pumpScaledApp(
+        tester,
+        const _Host(),
+        locale: const Locale('fr'),
+        textScaleFactor: 2,
+        overrides: [tripRecordingProvider.overrideWith(() => fake)],
+      );
+
+      for (final key in [
+        'obd2PauseBannerEnd',
+        'obd2PauseBannerResume',
+        'obd2PauseBannerReset',
+      ]) {
+        final action = find.byKey(Key(key));
+        expect(action.hitTestable(), findsOneWidget);
+        final rect = tester.getRect(action);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(384));
+        expect(rect.height, greaterThanOrEqualTo(48));
+      }
+      await tester.tap(find.byKey(const Key('obd2PauseBannerEnd')));
+      await tester.pump();
+      expect(fake.stopCalls, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('disappears when phase returns to recording', (tester) async {

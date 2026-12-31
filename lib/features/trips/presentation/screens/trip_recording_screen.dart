@@ -5,12 +5,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../../core/navigation/app_routes.dart';
 import '../../../../core/providers/app_state_provider.dart';
-import '../../../../core/storage/storage_keys.dart';
-import '../../../../core/storage/storage_providers.dart';
 import '../../../../core/widgets/page_scaffold.dart';
 import '../../../../core/widgets/snackbar_helper.dart';
 import '../../../../l10n/app_localizations.dart';
@@ -24,15 +20,15 @@ import '../../data/pip_controller.dart';
 import '../../../fill_ups/api.dart';
 import '../../domain/trip_recorder.dart';
 import '../../providers/broken_map_warned_vehicles_provider.dart';
-import '../../providers/pending_trip_save_retry_provider.dart';
 import '../../providers/pip_mode_provider.dart';
 import '../../providers/recording_profile_provider.dart';
 import '../../providers/trip_recording_provider.dart';
 import '../widgets/broken_map_widgets.dart';
 import '../widgets/recording_app_bar_actions.dart';
-import '../widgets/recording/auto_pin_toggle.dart';
+import '../widgets/recording/recording_pin_help_sheet.dart';
+import '../widgets/recording/recording_navigation.dart';
 import '../widgets/trip_recording_body.dart';
-import '../widgets/trip_stop_snack_bar.dart';
+import '../widgets/recording/recording_stop_action.dart';
 import 'trip_recording_pin_controller.dart';
 import '../../../../core/logging/app_log.dart';
 import '../../../../core/logging/error_logger.dart';
@@ -205,67 +201,19 @@ class _TripRecordingScreenState extends ConsumerState<TripRecordingScreen>
     }
   }
 
-  /// #1273 — show a bottom sheet explaining what the pin button does.
-  /// Always visible (NOT gated by any toggle); first-launch users
-  /// need this regardless of opt-ins.
-  ///
-  /// #2274 concern 1 — the sheet also hosts the persisted "always pin
-  /// when recording starts" opt-in. Off by default (the deliberate
-  /// opt-in-each-drive design); flipping it on persists to the global
-  /// [RecordingProfile] and pins THIS live screen immediately so the
-  /// effect is visible without waiting for the next drive.
   @override
   void _showPinHelp() {
-    final l = AppLocalizations.of(context);
-    unawaited(
-      showModalBottomSheet<void>(
-        context: context,
-        builder: (ctx) {
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.push_pin, size: 24),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          l.tripRecordingPinHelpTitle,
-                          style: Theme.of(ctx).textTheme.titleLarge,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(l.tripRecordingPinHelpBody),
-                  const SizedBox(height: 8),
-                  AutoPinToggle(
-                    onChanged: (value) async {
-                      await ref
-                          .read(recordingProfileControllerProvider.notifier)
-                          .setAutoPin(value);
-                      // Reflect the opt-in on THIS live screen at once.
-                      if (value) await _pin.pin();
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: Text(l.tooltipBack),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
+    unawaited(showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => RecordingPinHelpSheet(
+        onAutoPinChanged: (value) async {
+          await ref.read(recordingProfileControllerProvider.notifier)
+              .setAutoPin(value);
+          // Reflect the opt-in on THIS live screen at once.
+          if (value) await _pin.pin();
         },
       ),
-    );
+    ));
   }
+
 }

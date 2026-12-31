@@ -43,6 +43,9 @@ class RecordingStartCoordinator {
   /// Set false once the host's `State` is disposed so the
   /// post-connect callbacks stop touching a dead widget.
   bool _alive = true;
+  TripRecording? _attemptNotifier;
+  int? _attemptGeneration;
+  Obd2Service? _latestCandidate;
 
   /// Resolve THE app-wide [Obd2LinkSupervisor] (#3527), caching it in
   /// [_supervisor] for the teardown paths. Null when the reconnect
@@ -109,18 +112,21 @@ class RecordingStartCoordinator {
         ? Future<Obd2Service?>.value(live)
         : (sup != null ? sup.connectWith(dial) : dial());
     _prewarm = future;
+    _prewarmConsumed = false;
     unawaited(future.then((svc) {
       if (!_alive) {
         // Backed out while the warm was in flight — disconnect it so we
         // don't leak an open GATT link. #3527 KEEP-LINK: a service the
         // supervisor owns stays up; it keeps the link healthy for
         // whoever needs it next.
-        if (svc != null && !identical(_supervisor?.service, svc)) {
+        if (identical(_prewarm, future) && svc != null &&
+            !identical(_supervisor?.service, svc)) {
           unawaited(svc.disconnectQuietly());
         }
         return;
       }
-      _prewarmedService = svc;
+      // A start may have consumed this warm while it was in flight.
+      if (identical(_prewarm, future)) _prewarmedService = svc;
     }).catchError((Object e, StackTrace st) {
       // #3561 — same #2745 triage as connectAndStart: an EXPECTED adapter
       // condition (unreachable / engine off / BT off) during the silent
@@ -144,14 +150,36 @@ class RecordingStartCoordinator {
   Future<void> connectAndStart(
     WidgetRef ref, {
     required TripRecording notifier,
+    required int generation,
     required Future<Obd2Service?> Function() openPicker,
     required void Function(Object error) onConnectionError,
     required bool Function() isMounted,
   }) async {
     // #3527 — resolve (and cache) the supervisor so the teardown guards
     // below can honour KEEP-LINK even when [maybePrewarm] never ran.
+    _attemptNotifier = notifier;
+    _attemptGeneration = generation;
+    _latestCandidate = null;
     final sup = _resolveSupervisor(ref);
+    bool current() => _alive && isMounted() &&
+        notifier.isCurrentConnectAttempt(generation);
+
+    bool abandonIfStale([Obd2Service? service]) {
+      if (current()) return false;
+      if (_alive) notifier.cancelConnectAttempt(generation);
+      // The supervisor owns its service; another attempt can already
+      // have adopted the same instance. Only tear down our orphan.
+      if (service != null && !identical(sup?.service, service) &&
+          !(_attemptGeneration != generation &&
+              identical(_latestCandidate, service))) {
+        unawaited(service.disconnectQuietly());
+      }
+      return true;
+    }
+
+    Obd2Service? service;
     try {
+      if (abandonIfStale()) return;
       // #3896 — reuse-live-first (#3527 rule 2): the supervisor's CURRENT
       // live link beats any cached pre-warm. The pre-warm is a snapshot
       // taken when the tab opened; this coordinator lives as long as the
@@ -159,15 +187,22 @@ class RecordingStartCoordinator {
       // the SECOND trip of a session that snapshot was a closed corpse the
       // owner had long recycled — the trip started on it and degraded to
       // GPS-only until the app was restarted.
-      Obd2Service? service = sup?.service;
+      service = sup?.service;
+      // Take the warm before awaiting: an old attempt cannot clear a
+      // later attempt's warm when its own Future eventually resolves.
+      final warm = _prewarm;
+      final cachedWarm = _prewarmedService;
+      _prewarm = null;
+      _prewarmedService = null;
+      _prewarmConsumed = true;
       if (service == null) {
         // #2274 concern 3 — consume the pre-warmed link if one is ready.
         // Awaiting the in-flight warm here is cheap: if it has already
         // resolved we get the service immediately; if it's still
         // connecting we let it finish rather than firing a second connect.
-        final warm = _prewarm;
         if (warm != null) {
-          final warmed = _prewarmedService ?? await warm;
+          final warmed = cachedWarm ?? await warm;
+          if (abandonIfStale(warmed)) return;
           // Trust it only while it is still THE supervised link (a
           // supervisor-owned warm that resolved after the check above),
           // or — with no supervisor graph — while it is still connected.
@@ -179,28 +214,21 @@ class RecordingStartCoordinator {
           }
         }
       }
-      // The pre-warm is ONE-SHOT: consumed or discarded here, never read
-      // by a later start. A discarded warm is either supervisor-owned
-      // (the owner keeps or closes it) or already dead — nothing leaks.
-      _prewarm = null;
-      _prewarmedService = null;
-      _prewarmConsumed = true;
       if (service == null) {
         // #1188 — pre-warm missed (no pinned adapter, out of range, or a
         // failed direct connect): fall back to the picker, which takes a
         // silent `connectByMac` fast path for a paired adapter.
-        if (!isMounted()) {
-          notifier.cancelConnecting();
-          return;
-        }
+        if (abandonIfStale()) return;
         service = await openPicker();
+        if (abandonIfStale(service)) return;
       }
       if (service == null) {
         // User dismissed the picker without connecting — leave the
         // recording screen's connecting view and revert to idle.
-        notifier.cancelConnecting();
+        notifier.cancelConnectAttempt(generation);
         return;
       }
+      _latestCandidate = service;
       // #3915 (Epic #3914) — a REUSED supervised link is adopted only
       // after a real round-trip. `isConnected` is a transport flag: the
       // 2026-09-01 field trip started on an owner-held instance whose
@@ -211,13 +239,16 @@ class RecordingStartCoordinator {
       // link that answers proceeds untouched.
       if (sup != null && identical(sup.service, service)) {
         final live = await service.probeLiveness();
+        if (abandonIfStale(service)) return;
         if (!live) {
           BreadcrumbCollector.add(
             'OBD2 start: reused link failed the liveness probe — '
             'fresh dial (#3915)',
           );
           final fresh = await sup.connect();
+          if (abandonIfStale(fresh ?? service)) return;
           if (fresh != null) service = fresh;
+          _latestCandidate = service;
         }
       }
       // #2892 — the ELM chip can connect cleanly (every AT OK) while the
@@ -258,7 +289,9 @@ class RecordingStartCoordinator {
         );
         try {
           await service.discoverSupportedPids();
+          if (abandonIfStale(service)) return;
         } on Object catch (e, st) {
+          if (abandonIfStale(service)) return;
           // A thrown probe is link weather, not a verdict — the gate
           // below re-reads whatever the probe left behind.
           recordObd2ConnectFailure(e, st,
@@ -281,7 +314,9 @@ class RecordingStartCoordinator {
           'OBD2 start: still silent on a reused link — fresh dial (#3571)',
         );
         final fresh = await sup.connect();
+        if (abandonIfStale(fresh ?? service)) return;
         if (fresh != null) service = fresh;
+        _latestCandidate = service;
       }
       if (service.busProbe == Obd2BusProbeResult.probedSilent) {
         // #3858 (Epic #3855) — the bus is silent after every rung: the
@@ -298,21 +333,19 @@ class RecordingStartCoordinator {
           'engine (#3858)',
         );
       }
-      // #3335 — the user may have hit Cancel on the connecting card while
-      // the BLE connect was in flight. If the session is no longer
-      // connecting, tear the freshly-linked service down (#3527: unless
-      // the supervisor owns it) and do NOT start a trip they backed out of.
-      if (!ref.read(tripRecordingProvider).isConnecting) {
-        if (!identical(sup?.service, service)) {
-          unawaited(service.disconnectQuietly());
-        }
+      // Only this generation can change progress or start a trip.
+      if (abandonIfStale(service)) return;
+      notifier.setConnectAttemptStage(TripStartStage.readingVehicleData, generation);
+      await notifier.startForConnectAttempt(service, generation);
+      notifier.setConnectAttemptStage(TripStartStage.startingRecording, generation);
+    } catch (e, st) {
+      // A stale failure belongs to the cancelled attempt, never to the
+      // new connection or its error banner.
+      if (!_alive || !isMounted() || !notifier.ownsConnectGeneration(generation)) {
+        abandonIfStale(service);
         return;
       }
-      notifier.setConnectStage(TripStartStage.readingVehicleData);
-      await notifier.start(service);
-      notifier.setConnectStage(TripStartStage.startingRecording);
-    } catch (e, st) {
-      notifier.cancelConnecting();
+      notifier.cancelConnectAttempt(generation);
       onConnectionError(e);
       // #2745 — the `onConnectionError` snackbar already surfaced this, so an
       // EXPECTED OBD2 connect condition is a breadcrumb, not an ERROR trace
@@ -326,6 +359,16 @@ class RecordingStartCoordinator {
   /// host's `dispose` must stay synchronous.
   void dispose() {
     _alive = false;
+    final generation = _attemptGeneration;
+    final notifier = _attemptNotifier;
+    if (generation != null && notifier != null) {
+      // The host may be unmounting inside Flutter's inactive-element pass.
+      // A synchronous publish here would notify already-defunct consumers.
+      // Defer the guarded cancel; a replacement generation is unaffected.
+      // The provider's guarded API also checks its own ref.mounted,
+      // so disposing the entire provider scope is safe.
+      scheduleMicrotask(() => notifier.cancelConnectAttempt(generation));
+    }
     if (_prewarmConsumed) return;
     final svc = _prewarmedService;
     if (svc != null) {
@@ -333,17 +376,6 @@ class RecordingStartCoordinator {
       if (!identical(_supervisor?.service, svc)) {
         unawaited(svc.disconnectQuietly());
       }
-    } else {
-      // The warm may still be in flight — disconnect whatever it
-      // resolves to, since this tab is gone. #3420 — disconnectQuietly:
-      // the raw disconnect() here leaked teardown PlatformExceptions to
-      // PlatformDispatcher.onError (the 2026-07-02 field log entry).
-      // #3527 KEEP-LINK — unless the supervisor owns the resolved link.
-      unawaited(_prewarm?.then((s) {
-        if (s != null && !identical(_supervisor?.service, s)) {
-          unawaited(s.disconnectQuietly());
-        }
-      }));
     }
   }
 }

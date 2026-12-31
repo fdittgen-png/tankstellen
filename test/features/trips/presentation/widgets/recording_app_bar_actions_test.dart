@@ -22,6 +22,7 @@ void main() {
     bool pinned = false,
     bool pipSupported = true,
     bool isActive = true,
+    bool isConnecting = false,
     bool isPaused = false,
     bool stopping = false,
   }) {
@@ -41,6 +42,7 @@ void main() {
               pinned: pinned,
               pipSupported: pipSupported,
               isActive: isActive,
+              isConnecting: isConnecting,
               isPaused: isPaused,
               stopping: stopping,
               onTogglePin: () => fired.add('pin'),
@@ -156,6 +158,20 @@ void main() {
       expect(stop.onPressed, isNull);
     });
 
+    testWidgets('saving disables Pause, Stop and Reset', (tester) async {
+      await tester.pumpWidget(harness(stopping: true));
+      await tester.pumpAndSettle();
+      for (final key in ['tripPauseButton', 'tripStopButton']) {
+        expect(tester.widget<IconButton>(find.byKey(Key(key))).onPressed, isNull);
+      }
+      await openKebab(tester);
+      final reset = tester.widget<PopupMenuItem<Object?>>(
+        find.byKey(const Key('tripResetConnectionButton')),
+      );
+      expect(reset.enabled, isFalse);
+      expect(fired, isEmpty);
+    });
+
     testWidgets('pin item reflects the pinned state (filled icon + Unpin '
         'semantics)', (tester) async {
       await tester.pumpWidget(harness(pinned: true));
@@ -178,7 +194,7 @@ void main() {
     testWidgets('Reset-connection item (#3678) lives in the kebab and '
         'fires — including while CONNECTING (isActive false), the hung '
         'start it exists for', (tester) async {
-      await tester.pumpWidget(harness(isActive: false));
+      await tester.pumpWidget(harness(isActive: false, isConnecting: true));
       await openKebab(tester);
 
       final reset = find.byKey(const Key('tripResetConnectionButton'));

@@ -22,15 +22,29 @@ import 'package:tankstellen/core/domain/fuel_type.dart';
 import 'package:tankstellen/core/domain/station.dart';
 
 import '../../../../helpers/pump_app.dart';
+import '../../../../helpers/silence_error_logger.dart';
 
 /// Fake notifier lets tests pin the banner to an exact state without
 /// spinning up an Obd2Service + controller + streams.
 class _FakeTripRecording extends TripRecording {
-  final TripRecordingState _initial;
+  TripRecordingState _initial;
   _FakeTripRecording(this._initial);
+
+  int stopCalls = 0;
 
   @override
   TripRecordingState build() => _initial;
+
+  void setPhase(TripRecordingPhase phase, {bool parked = false}) {
+    _initial = _initial.copyWith(phase: phase, parkedPromptDue: parked);
+    state = _initial;
+  }
+
+  @override
+  Future<StoppedTripResult> stop({bool automatic = false}) async {
+    stopCalls++;
+    return const StoppedTripResult.empty();
+  }
 }
 
 /// Fake [PipMode] notifier — pins the app's PiP-mode flag for a test.
@@ -69,6 +83,7 @@ TripRecordingState _activeState({
 }
 
 void main() {
+  silenceErrorLoggerSpool();
   group('TripRecordingBanner a11y (#767)', () {
     testWidgets('idle state: no banner rendered — Semantics empty',
         (tester) async {
@@ -105,8 +120,8 @@ void main() {
       expect(tester.getTopLeft(find.byKey(const Key('child'))).dy, 0);
     });
 
-    testWidgets('the transient pills still float over the content while '
-        'recording (#3545)', (tester) async {
+    testWidgets('the transient notices remain mounted while healthy '
+        'recording adds no notice height', (tester) async {
       await pumpApp(
         tester,
         const TripRecordingBanner(child: SizedBox(key: Key('child'))),
@@ -118,12 +133,97 @@ void main() {
       );
 
       // They render zero-size in this state; what matters is that the
-      // wrapper still mounts them over the child instead of dropping
-      // them with the strip.
-      expect(find.byType(GpsDegradedBanner), findsOneWidget);
-      expect(find.byType(ParkedPromptPill), findsOneWidget);
-      expect(find.byType(Obd2PauseBanner), findsOneWidget);
+      // wrapper keeps their state while inactive notices are offstage.
+      expect(find.byType(GpsDegradedBanner, skipOffstage: false), findsOneWidget);
+      expect(find.byType(ParkedPromptPill, skipOffstage: false), findsOneWidget);
+      expect(find.byType(Obd2PauseBanner, skipOffstage: false), findsOneWidget);
     });
+  });
+
+  testWidgets(
+      '384dp French at 2x: degraded and paused notices never cover Stop',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(384, 824);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final fake = _FakeTripRecording(
+      const TripRecordingState(phase: TripRecordingPhase.degradedGpsOnly),
+    );
+    var toolbarStops = 0;
+    await pumpApp(
+      tester,
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(384, 824),
+          padding: EdgeInsets.only(top: 28),
+          textScaler: TextScaler.linear(2),
+        ),
+        child: TripRecordingBanner(
+          child: Scaffold(
+            appBar: AppBar(
+              actions: [
+                IconButton(
+                  key: const Key('fixtureRecordingStop'),
+                  tooltip: 'Stop',
+                  onPressed: () => toolbarStops++,
+                  icon: const Icon(Icons.stop),
+                ),
+              ],
+            ),
+            body: const SizedBox.expand(),
+          ),
+        ),
+      ),
+      locale: const Locale('fr'),
+      settle: false,
+      overrides: [tripRecordingProvider.overrideWith(() => fake)],
+    );
+    const lane = Key('recordingNoticeLane');
+    const stop = Key('fixtureRecordingStop');
+
+    Future<void> checkToolbar() async {
+      final laneRect = tester.getRect(find.byKey(lane));
+      final stopRect = tester.getRect(find.byKey(stop));
+      expect(laneRect.top, greaterThanOrEqualTo(28));
+      expect(laneRect.bottom, lessThanOrEqualTo(stopRect.top));
+      expect(stopRect.bottom, lessThan(824));
+      expect(find.byKey(stop).hitTestable(), findsOneWidget);
+      await tester.tap(find.byKey(stop));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    }
+
+    // Wait past the existing 2.5s debounce but not the independent
+    // automatic reset timer.
+    await tester.pump(const Duration(milliseconds: 2600));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('gpsDegradedBanner')), findsOneWidget);
+    await checkToolbar();
+
+    expect(find.byKey(const Key('obd2AutoResetPending')), findsOneWidget);
+    fake.setPhase(TripRecordingPhase.degradedGpsOnly, parked: true);
+    await tester.pump();
+    expect(find.byKey(const Key('parkedPromptPill')), findsOneWidget);
+    expect(find.byKey(const Key('obd2AutoResetPending'), skipOffstage: false), findsNothing);
+
+    fake.setPhase(TripRecordingPhase.pausedDueToDrop, parked: true);
+    await tester.pump();
+    expect(find.byKey(const Key('obd2PauseBanner')), findsOneWidget);
+    expect(find.byKey(const Key('gpsDegradedBanner')), findsNothing);
+    expect(find.byKey(const Key('parkedPromptPill')), findsNothing);
+    await checkToolbar();
+    expect(toolbarStops, 2);
+
+    final end = find.byKey(const Key('obd2PauseBannerEnd'));
+    await tester.ensureVisible(end);
+    expect(end.hitTestable(), findsOneWidget);
+    expect(tester.getRect(end).right, lessThanOrEqualTo(384));
+    await tester.tap(end);
+    await tester.pump();
+    expect(fake.stopCalls, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   group('TripRecordingBanner PiP mode (#1977)', () {

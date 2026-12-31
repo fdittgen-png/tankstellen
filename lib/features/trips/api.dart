@@ -92,6 +92,8 @@ export 'presentation/widgets/trajets_record_fab.dart';
 export 'presentation/widgets/trajets_tab.dart';
 export 'presentation/widgets/trip_detail_charts.dart';
 export 'presentation/widgets/trip_recording_banner.dart';
+export 'presentation/widgets/recording/recording_stop_action.dart'
+    show recordingStopBusyProvider, runRecordingStop;
 export 'presentation/widgets/vehicle_adapter_section.dart';
 export 'presentation/widgets/vehicle_baseline_section.dart';
 export 'providers/auto_record_orchestrator.dart';

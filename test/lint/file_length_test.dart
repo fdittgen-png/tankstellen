@@ -399,7 +399,7 @@ void main() {
     // #4378 — 756 → 747: what a stop tells the user about persistence is
     // one decision in standalone trip_stop_snack_bar.dart, which is where
     // the failed-write case and its retry landed.
-    'lib/features/trips/presentation/screens/trip_recording_screen.dart': 747,
+    'lib/features/trips/presentation/screens/trip_recording_screen.dart': 710,
     // #4322 — 973 → 967: the tankFuelKey rule left for the domain
     // `tankFuelKeyOf`, read from the evidence-only tank blend.
     // #4428 — 967 → 984: `add` is the one save whose device location is

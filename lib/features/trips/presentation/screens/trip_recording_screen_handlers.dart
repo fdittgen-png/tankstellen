@@ -51,58 +51,53 @@ mixin _TripRecordingEventHandlers on ConsumerState<TripRecordingScreen> {
   /// snackbar, so a mis-stop is still one tap from gone.
   Future<void> _onStop() async {
     if (_stopping) return;
+    final current = ref.read(tripRecordingProvider);
+    if (current.isConnecting) {
+      ref.read(tripRecordingProvider.notifier).cancelConnecting();
+      leaveRecordingRoute<TripSaveResult?>(context);
+      return;
+    }
+    if (!current.isActive) return;
     setState(() => _stopping = true);
-    // #1458 phase 2 — hide the unpinned-recording warning if it is still
-    // up: it is about an in-progress recording, and this one is over.
-    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-    final result = await ref.read(tripRecordingProvider.notifier).stop();
-    if (!mounted) return;
-    // #891 — auto-release the wake lock even if the user forgot to unpin.
-    if (_pin.isPinned) {
-      await _pin.disable();
-      if (!mounted) return;
-    }
-
-    // Captured BEFORE the pop: the messenger and every string/handle the
-    // snackbar needs must outlive this screen's context (SnackBarHelper
-    // contract — the screen is about to be gone).
-    final l = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final notifier = ref.read(tripRecordingProvider.notifier);
-    final repo = ref.read(tripHistoryRepositoryProvider);
-    final historyList = ref.read(tripHistoryListProvider.notifier);
-    final retrySave = ref.read(pendingTripSaveRetryProvider); // #4378
-    final entryId = result.entryId; // #4328 — null when nothing was saved
-
-    setState(() {
-      _stopping = false;
-      _pin.clearPinned();
-    });
-    notifier.reset();
-    if (Navigator.of(context).canPop()) {
-      Navigator.of(context).pop(
-        entryId == null
-            ? null
-            : TripSaveResult(entryId: entryId, summary: result.summary),
+    try {
+      await runRecordingStop(
+        context,
+        ref,
+        onStopped: (result) async {
+          if (!mounted) return;
+          if (_pin.isPinned) await _pin.disable();
+          if (!mounted) return;
+          _pin.clearPinned();
+          // Never reset retained recovery after a failed/unknown save,
+          // or a new session after an older stop completes.
+          final current = ref.read(tripRecordingProvider);
+          final confirmed = !result.saveFailed &&
+              (result.entryId != null || result.discardedNoMovement);
+          if (confirmed && current.phase == TripRecordingPhase.finished) {
+            ref.read(tripRecordingProvider.notifier).reset();
+          }
+          final entryId = result.entryId;
+          leaveRecordingRoute(
+            context,
+            entryId == null
+                ? null
+                : TripSaveResult(entryId: entryId, summary: result.summary),
+          );
+        },
       );
+    } finally {
+      if (mounted) setState(() => _stopping = false);
     }
-
-    messenger?.hideCurrentSnackBar();
-    // #2509 / #3582 / #4378 — what the stop tells the user about this
-    // trip's persistence, in one place ([tripStopSnackBar]).
-    messenger?.showSnackBar(tripStopSnackBar(
-      l,
-      result: result,
-      repo: repo,
-      onRetry: retrySave,
-      onRetried: historyList.refresh,
-    ));
   }
 
   void _togglePause() {
     final state = ref.read(tripRecordingProvider);
+    if (_stopping || ref.read(recordingStopBusyProvider) || !state.isActive) {
+      return;
+    }
     final notifier = ref.read(tripRecordingProvider.notifier);
-    if (state.phase == TripRecordingPhase.paused) {
+    if (state.phase == TripRecordingPhase.paused ||
+        state.phase == TripRecordingPhase.pausedDueToDrop) {
       notifier.resume();
     } else {
       notifier.pause();
@@ -114,36 +109,18 @@ mixin _TripRecordingEventHandlers on ConsumerState<TripRecordingScreen> {
   /// with the resume copy, persist the dismissal, then pop. Once the
   /// flag is set (in Hive) future back-outs pop immediately.
   Future<void> _onBackPressed() async {
-    final state = ref.read(tripRecordingProvider);
-    final settings = ref.read(settingsStorageProvider);
-    final shown =
-        settings.getSetting(StorageKeys.tripRecordingResumeHintShown) == true;
-    if (state.isActive && !shown) {
-      final l = AppLocalizations.of(context);
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      if (messenger != null) {
-        messenger.hideCurrentSnackBar();
-        // #2173 — plain info through SnackBarHelper (adds liveRegion
-        // announce; Key + duration preserved, no visual change).
-        messenger.showSnackBar(
-          SnackBarHelper.infoSnackBar(
-            l.tripRecordingResumeHintMessage,
-            key: const Key('tripRecordingResumeHintSnackBar'),
-            duration: const Duration(seconds: 5),
-          ),
-        );
-      }
-      // Persist the dismissal so the hint never fires twice. Awaited
-      // so the test that asserts post-state can read it back without
-      // racing the pop.
-      await settings.putSetting(StorageKeys.tripRecordingResumeHintShown, true);
+    final current = ref.read(tripRecordingProvider);
+    if (current.isConnecting) {
+      // No captured trip exists yet: backing out is Cancel, not a
+      // hidden live session that can start later behind the user's back.
+      ref.read(tripRecordingProvider.notifier).cancelConnecting();
+      leaveRecordingRoute<TripSaveResult?>(context);
+      return;
     }
-    if (!mounted) return;
-    if (Navigator.canPop(context)) {
-      Navigator.pop(context);
-    } else {
-      GoRouter.of(context).go(RoutePaths.search);
+    if (current.isActive) {
+      await showRecordingResumeHint(context, ref);
     }
+    if (mounted) leaveRecordingRoute<TripSaveResult?>(context);
   }
 
   /// #1423 phase 5 — fire the broken-MAP snackbar exactly once per
