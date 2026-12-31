@@ -7090,6 +7090,28 @@ class AppLocalizationsFr extends AppLocalizations {
       'Le mode basé sur les règles attribue chaque échantillon de conduite à une seule situation. Le mode flou le répartit entre toutes en fonction de la pertinence de chacune — plus stable autour de 60 km/h ou en cas de variations de pente, mais plus lent à remplir toutes les catégories.';
 
   @override
+  String get fuzzyTripRulesTitle => 'Estimation floue des trajets';
+
+  @override
+  String get fuzzyTripRulesWaiting =>
+      'Apprend comment votre voiture consomme en ville, sur route, sur autoroute, en charge et à froid. Il faut des pleins complets dont au moins 60 % des kilomètres sont enregistrés en OBD2.';
+
+  @override
+  String fuzzyTripRulesLearning(int tested, int needed) {
+    return 'Apprentissage : $tested pleins de test sur $needed. Les estimations des trajets n’ont pas encore changé.';
+  }
+
+  @override
+  String fuzzyTripRulesNotBetter(int tested, String rules, String gain) {
+    return 'Testé sur $tested pleins : $rules % d’écart avec la pompe, contre $gain % pour la méthode actuelle. Pas nettement mieux, donc les estimations des trajets restent inchangées.';
+  }
+
+  @override
+  String fuzzyTripRulesActive(int tested, String rules, String gain) {
+    return 'Utilisée. Testée sur $tested pleins : $rules % d’écart avec la pompe au lieu de $gain %.';
+  }
+
+  @override
   String gdprPolicyLink(int version) {
     return 'Politique de confidentialité (version $version)';
   }

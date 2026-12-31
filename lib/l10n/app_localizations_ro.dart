@@ -7064,6 +7064,28 @@ class AppLocalizationsRo extends AppLocalizations {
       'Bazat pe reguli atribuie fiecare eșantion de condus exact unei situații. Fuzzy îl distribuie pe toate în funcție de cât de bine se potrivește fiecare — mai fluid în jurul a 60 km/h sau la gradienți în schimbare, dar mai lent la umplerea tuturor categoriilor.';
 
   @override
+  String get fuzzyTripRulesTitle => 'Fuzzy trip estimates';
+
+  @override
+  String get fuzzyTripRulesWaiting =>
+      'Learns how your car uses fuel in town, on country roads, on motorways, under load and when cold. It needs full tanks with at least 60 % of the driving recorded over OBD2.';
+
+  @override
+  String fuzzyTripRulesLearning(int tested, int needed) {
+    return 'Learning: $tested of $needed test tanks. Trip estimates have not changed yet.';
+  }
+
+  @override
+  String fuzzyTripRulesNotBetter(int tested, String rules, String gain) {
+    return 'Tested on $tested tanks: $rules % off the pump, compared with $gain % for the current method. Not clearly better, so trip estimates stay as they are.';
+  }
+
+  @override
+  String fuzzyTripRulesActive(int tested, String rules, String gain) {
+    return 'In use. Tested on $tested tanks: $rules % off the pump instead of $gain %.';
+  }
+
+  @override
   String gdprPolicyLink(int version) {
     return 'Politica de confidențialitate (versiunea $version)';
   }

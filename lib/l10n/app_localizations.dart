@@ -11723,6 +11723,36 @@ abstract class AppLocalizations {
   /// **'Rule-based assigns each driving sample to exactly one situation. Fuzzy spreads it across all of them by how well each fits — smoother around 60 km/h or changing gradients, but slower to fill all buckets.'**
   String get calibrationModeTooltip;
 
+  /// #4660 — title of the learned fuzzy rules tile on the vehicle calibration page.
+  ///
+  /// In en, this message translates to:
+  /// **'Fuzzy trip estimates'**
+  String get fuzzyTripRulesTitle;
+
+  /// #4660 — shown before any full tank could be learned from.
+  ///
+  /// In en, this message translates to:
+  /// **'Learns how your car uses fuel in town, on country roads, on motorways, under load and when cold. It needs full tanks with at least 60 % of the driving recorded over OBD2.'**
+  String get fuzzyTripRulesWaiting;
+
+  /// #4660 — too few tanks predicted so far to judge the rules.
+  ///
+  /// In en, this message translates to:
+  /// **'Learning: {tested} of {needed} test tanks. Trip estimates have not changed yet.'**
+  String fuzzyTripRulesLearning(int tested, int needed);
+
+  /// #4660 — judged, not used. {rules} / {gain}: mean error in percent of the learned rules / the single pump gain on the same tanks.
+  ///
+  /// In en, this message translates to:
+  /// **'Tested on {tested} tanks: {rules} % off the pump, compared with {gain} % for the current method. Not clearly better, so trip estimates stay as they are.'**
+  String fuzzyTripRulesNotBetter(int tested, String rules, String gain);
+
+  /// #4660 — proven and applied to trip estimates; same placeholders as fuzzyTripRulesNotBetter.
+  ///
+  /// In en, this message translates to:
+  /// **'In use. Tested on {tested} tanks: {rules} % off the pump instead of {gain} %.'**
+  String fuzzyTripRulesActive(int tested, String rules, String gain);
+
   /// Link label on the consent screen and in Settings → Privacy & data; opens the online privacy policy.
   ///
   /// In en, this message translates to:

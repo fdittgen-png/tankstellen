@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import '../../../core/domain/consumption_estimate.dart';
+import '../domain/fuzzy_consumption/fuzzy_regime_shares.dart';
 import '../domain/trip_recorder.dart';
 import '../domain/imu_event_record.dart';
 
@@ -86,6 +87,8 @@ Map<String, dynamic> tripSummaryToJson(TripSummary s) => {
       // #4233 — fuzzy model/rules/calibration versions (ADR 0024). Omitted
       // when null so legacy and unstamped trips round-trip byte-identical.
       if (s.consumptionVersion != null) 'cmv': s.consumptionVersion!.toJson(),
+      if (s.regimeShares case final shares?)
+        kRegimeSharesKey: regimeSharesToJson(shares),
     };
 
 TripSummary tripSummaryFromJson(Map<String, dynamic> j) => TripSummary(
@@ -152,4 +155,28 @@ TripSummary tripSummaryFromJson(Map<String, dynamic> j) => TripSummary(
       engineRunningSeconds: (j['ergs'] as num?)?.toDouble(),
       // Missing or malformed → null: no invented provenance (ADR 0022 §4).
       consumptionVersion: ConsumptionModelVersion.tryDecode(j['cmv']),
+      regimeShares: _regimeSharesFromJson(j[kRegimeSharesKey]),
     );
+
+/// ADR 0029 — fuzzy regime shares, led by the version they were computed
+/// under.
+const String kRegimeSharesKey = 'fzs';
+
+List<num> regimeSharesToJson(List<double> shares) => [
+      kFuzzySharesVersion,
+      for (final s in shares) double.parse(s.toStringAsFixed(5)),
+    ];
+
+/// Another version, or anything malformed → null, so it is recomputed from
+/// the samples instead of being combined with factors it does not match.
+List<double>? _regimeSharesFromJson(Object? raw) {
+  if (raw is! List || raw.isEmpty || raw.first != kFuzzySharesVersion) {
+    return null;
+  }
+  final shares = raw.skip(1).toList();
+  if (shares.any((s) => s is! num) ||
+      (shares.isNotEmpty && shares.length != FuzzyRegime.values.length)) {
+    return null;
+  }
+  return [for (final s in shares) (s as num).toDouble()];
+}

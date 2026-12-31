@@ -1,0 +1,60 @@
+{
+  "fuzzyTripRulesTitle": "Estimation floue des trajets",
+  "@fuzzyTripRulesTitle": {
+    "description": "#4660 — title of the learned fuzzy rules tile on the vehicle calibration page."
+  },
+  "fuzzyTripRulesWaiting": "Apprend comment votre voiture consomme en ville, sur route, sur autoroute, en charge et à froid. Il faut des pleins complets dont au moins 60 % des kilomètres sont enregistrés en OBD2.",
+  "@fuzzyTripRulesWaiting": {
+    "description": "#4660 — shown before any full tank could be learned from."
+  },
+  "fuzzyTripRulesLearning": "Apprentissage : {tested} pleins de test sur {needed}. Les estimations des trajets n’ont pas encore changé.",
+  "@fuzzyTripRulesLearning": {
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "2"
+      },
+      "needed": {
+        "type": "int",
+        "example": "5"
+      }
+    },
+    "description": "#4660 — too few tanks predicted so far to judge the rules."
+  },
+  "fuzzyTripRulesNotBetter": "Testé sur {tested} pleins : {rules} % d’écart avec la pompe, contre {gain} % pour la méthode actuelle. Pas nettement mieux, donc les estimations des trajets restent inchangées.",
+  "@fuzzyTripRulesNotBetter": {
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "8"
+      },
+      "rules": {
+        "type": "String",
+        "example": "2.1"
+      },
+      "gain": {
+        "type": "String",
+        "example": "4.0"
+      }
+    },
+    "description": "#4660 — judged, not used. {rules} / {gain}: mean error in percent of the learned rules / the single pump gain on the same tanks."
+  },
+  "fuzzyTripRulesActive": "Utilisée. Testée sur {tested} pleins : {rules} % d’écart avec la pompe au lieu de {gain} %.",
+  "@fuzzyTripRulesActive": {
+    "placeholders": {
+      "tested": {
+        "type": "int",
+        "example": "8"
+      },
+      "rules": {
+        "type": "String",
+        "example": "2.1"
+      },
+      "gain": {
+        "type": "String",
+        "example": "4.0"
+      }
+    },
+    "description": "#4660 — proven and applied to trip estimates; same placeholders as fuzzyTripRulesNotBetter."
+  }
+}

@@ -3,6 +3,9 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show compute;
+
+import '../domain/fuzzy_consumption/fuzzy_regime_shares.dart';
 import 'trip_column_chunk.dart';
 import 'trip_history_entry.dart';
 import 'trip_history_entry_columns.dart';
@@ -144,4 +147,33 @@ TripColumns decodeTripColumnsV2(List<String> chunks, Set<String> keys) {
     );
   }
   return out;
+}
+
+/// Rewrite one stored trip row without touching its samples: a v2 META row
+/// is patched in place (#3882), a v1 row through its decoded entry.
+String amendTripRow(
+  String raw,
+  void Function(Map<String, dynamic> json) patchV2,
+  TripHistoryEntry Function(TripHistoryEntry entry) patchV1,
+) {
+  final json = (jsonDecode(raw) as Map).cast<String, dynamic>();
+  if (json['v'] == kTripRowVersion) {
+    patchV2(json);
+    return jsonEncode(json);
+  }
+  return jsonEncode(patchV1(TripHistoryEntry.fromJson(json)).toJson());
+}
+
+/// ADR 0029 — [entry] with the fuzzy regime split of its samples, done once
+/// when the trip is stored. A trip with nothing to split is returned as is.
+Future<TripHistoryEntry> withRegimeShares(
+  TripHistoryEntry entry, {
+  required bool offThread,
+}) async {
+  if (entry.samples.isEmpty || entry.summary.regimeShares != null) return entry;
+  final shares = offThread
+      ? await compute(fuzzyRegimeSharesOf, entry.samples)
+      : fuzzyRegimeSharesOf(entry.samples);
+  if (shares == null) return entry;
+  return entry.copyWith(summary: entry.summary.copyWith(regimeShares: shares));
 }

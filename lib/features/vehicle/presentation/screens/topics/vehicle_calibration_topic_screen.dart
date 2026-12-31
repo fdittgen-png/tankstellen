@@ -13,6 +13,7 @@ import '../../../data/vehicle_profile_catalog_matcher.dart';
 import '../../../domain/entities/reference_vehicle.dart';
 import '../../../providers/vehicle_providers.dart';
 import '../../widgets/calibration_section.dart';
+import '../../widgets/fuzzy_trip_rules_tile.dart';
 import '../../widgets/vehicle_calibration_mode_selector.dart';
 import 'vehicle_topic_scaffold.dart';
 
@@ -62,6 +63,8 @@ class VehicleCalibrationTopicScreen extends ConsumerWidget {
         // into without jumping sections.
         const SizedBox(height: 12),
         VehicleCalibrationModeSelector(vehicleId: vehicleId),
+        const SizedBox(height: 12),
+        FuzzyTripRulesTile(vehicleId: vehicleId), // #4660
         const SizedBox(height: 16),
         // #1397 — collapsed-by-default override tile for the four physics
         // constants the OBD2 estimator uses. Each row labels its source.

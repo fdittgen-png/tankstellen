@@ -38,6 +38,7 @@ import '../domain/services/tank_blend_event_log.dart';
 import '../domain/services/tank_report.dart' show kTankCalibrationMinCoverage;
 import 'fill_inventory_provider.dart';
 import 'fuel_type_efficiency_provider.dart';
+import 'fuzzy_trip_rules_updater.dart';
 import 'pending_reconciliation_provider.dart';
 
 part 'consumption_providers.g.dart';
@@ -202,26 +203,25 @@ class FillUpList extends _$FillUpList
     state = repo.getAll();
     await _evaluateReminders(linked);
     final gainOutcome = await _reconcilePumpGain(linked); // #3887 / #3917
-    // #2081 — GPS matrix reconciliation. Independent of η_v: the η_v
-    // path applies to the OBD2 fuel-rate trim; this path applies to
-    // the GPS-only L/100 km matrix. Both happily run for hybrid
-    // vehicles — the GPS matrix only consumes GPS-only / hybrid
-    // trajets in the window, the OBD2 path consumes the rest.
+    // #2081 — GPS matrix reconciliation. Independent of η_v (the OBD2
+    // fuel-rate trim): it only consumes the window's GPS-only / hybrid
+    // trajets, the OBD2 path the rest, so both run for hybrid vehicles.
     await _reconcileGpsCalibrationMatrix(linked);
     // #1361 — trip-vs-pump reconciliation. Only runs on plein fills;
     // partials extend the open window and don't trigger a closing.
     final reconciliation = await _reconcileTripVsPump(linked);
     // #1423 phase 3 — feed the plein-complet observation into the
     // broken-MAP belief. Only when the trip-vs-pump reconciler
-    // actually evaluated the window (created OR skippedBelowThreshold —
-    // both produce a meaningful pumped/consumed pair). The
-    // skippedNoTrips and clampedNegative buckets carry no L/100km
+    // actually evaluated the window (created OR skippedBelowThreshold);
+    // the skippedNoTrips and clampedNegative buckets carry no L/100km
     // signal so we don't fold them in.
     await _recordBrokenMapObservation(
       fillUp: linked,
       reconciliation: reconciliation,
       proposedEta: gainOutcome?.result?.proposedEta,
     );
+    // ADR 0029 — last, and not awaited: the first run may read many trips.
+    unawaited(updateFuzzyTripRules(ref, linked, state));
   }
 
   /// The country the device believes it is in, or null when none has

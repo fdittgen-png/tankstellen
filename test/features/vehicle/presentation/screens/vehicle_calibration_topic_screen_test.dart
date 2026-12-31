@@ -26,6 +26,8 @@ void main() {
     Hive.init(tempDir.path);
     await Hive.openBox<String>(HiveBoxes.serviceReminders);
     await Hive.openBox<String>(HiveBoxes.obd2Baselines);
+    // The learned-rules tile reads the vehicle list from the settings.
+    await Hive.openBox<dynamic>(HiveBoxes.settings);
   });
 
   tearDown(() async {

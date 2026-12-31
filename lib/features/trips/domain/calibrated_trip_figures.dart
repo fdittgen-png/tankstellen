@@ -3,8 +3,12 @@
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/domain/fuzzy_trip_rules.dart';
 import '../../../core/domain/pump_gain_resolution.dart';
 import '../../../core/domain/vehicle_profile.dart';
+import 'fuzzy_consumption/fuzzy_consumption_engine.dart';
+import 'fuzzy_consumption/fuzzy_regime_shares.dart';
+import 'fuzzy_consumption/fuzzy_rule_fitter.dart';
 import 'trip_fuel_source.dart';
 import 'trip_summary.dart';
 
@@ -17,6 +21,9 @@ import 'trip_summary.dart';
 /// of the two gains, so:
 ///
 ///     shownLitres = storedLitres × gainNow / pumpGainApplied
+///
+/// When the vehicle's learned fuzzy rules are proven (ADR 0029), their
+/// factor for this trip's driving mix takes the place of `gainNow`.
 ///
 /// Only ESTIMATED fuel is eligible ([tripFuelSourceKind] ==
 /// [TripFuelSourceKind.estimated]) — ECU-reported fuel was never
@@ -33,6 +40,7 @@ class CalibratedTripFigures {
     required this.kind,
     required this.resolution,
     required this.gainApplied,
+    this.rulesFactor,
   });
 
   /// Litres to show (null when the trip has no fuel figure).
@@ -55,6 +63,15 @@ class CalibratedTripFigures {
   /// The gain the trip was recorded with (null on legacy trips ≡ 1.0).
   final double? gainApplied;
 
+  /// The learned fuzzy rules' factor on the raw estimate for this trip
+  /// (ADR 0029); null when the single pump gain is what applies.
+  final double? rulesFactor;
+
+  /// The factor on the raw estimate the shown figures are expressed at.
+  double get effectiveGain => reExpressed
+      ? (rulesFactor ?? resolution.gain)
+      : (gainApplied ?? 1.0);
+
   /// Whether the shown figures carry any pump calibration at all — a
   /// non-unity gain either recorded in or re-expressed to.
   bool get calibrated =>
@@ -64,9 +81,7 @@ class CalibratedTripFigures {
   /// Signed correction of the shown figures vs the raw estimator, in
   /// percent — the gain the figures are expressed at.
   int get correctionPercent {
-    final g = kind == TripFuelSourceKind.estimated
-        ? (reExpressed ? resolution.gain : (gainApplied ?? 1.0))
-        : 1.0;
+    final g = kind == TripFuelSourceKind.estimated ? effectiveGain : 1.0;
     return ((g - 1.0) * 100).round();
   }
 
@@ -94,12 +109,16 @@ class CalibratedTripFigures {
     final storedLiters = summary.fuelLitersConsumed;
     final storedAvg = summary.avgLPer100Km;
     var scale = 1.0;
+    double? rulesFactor;
     if (kind == TripFuelSourceKind.estimated &&
         vehicle != null &&
         !gradeUnknown) {
       final pg = applied ?? 1.0;
-      if (pg > 0 && (resolution.gain - pg).abs() > 1e-6) {
-        scale = resolution.gain / pg;
+      rulesFactor =
+          _rulesFactor(summary, vehicle, tripFuelKey, resolution.gain);
+      final now = rulesFactor ?? resolution.gain;
+      if (pg > 0 && (now - pg).abs() > 1e-6) {
+        scale = now / pg;
       }
     }
     final reExpressed = scale != 1.0;
@@ -111,6 +130,37 @@ class CalibratedTripFigures {
       kind: kind,
       resolution: resolution,
       gainApplied: applied,
+      rulesFactor: rulesFactor,
     );
   }
+
+  /// How far the rules may move a trip away from the single gain.
+  static const double _maxRulesDeviation = 0.3;
+
+  static double? _rulesFactor(TripSummary summary, VehicleProfile vehicle,
+      String? tripFuelKey, double gain) {
+    final shares = summary.regimeShares;
+    if (shares == null || shares.isEmpty) return null;
+    final key = fuzzyRulesKeyFor(vehicle, tripFuelKey);
+    final FuzzyTripRules? rules = vehicle.fuzzyTripRules[key];
+    if (rules == null ||
+        !rules.active ||
+        rules.sharesVersion != kFuzzySharesVersion ||
+        rules.factors.length != shares.length) {
+      return null;
+    }
+    final factor = FuzzyRuleFitter.ratioOf(rules.factors, shares);
+    if (!factor.isFinite) return null;
+    return factor
+        .clamp(gain * (1 - _maxRulesDeviation), gain * (1 + _maxRulesDeviation))
+        .clamp(FuzzyOutputBounds.minMultiplier, FuzzyOutputBounds.maxMultiplier);
+  }
 }
+
+/// The key [vehicle]'s learned rules for [fuelKey] live under (ADR 0029):
+/// per grade on a multi-fuel vehicle, one shared entry otherwise — the same
+/// split the pump gain makes. Null when the grade is needed but unknown.
+String? fuzzyRulesKeyFor(VehicleProfile vehicle, String? fuelKey) =>
+    vehicle.multiFuelCapable
+        ? normalizePumpGainFuelKey(fuelKey)
+        : kAnyFuelRulesKey;

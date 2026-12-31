@@ -350,6 +350,10 @@ Le carburant que votre voiture *déclare elle-même* en OBD2 (PID 5E / 9D) est m
 
 *Le rapport de plein rend le calibrage visible : ce réservoir a tourné à 6,4 L/100 km à la pompe, les enregistrements en couvraient 81 %, et l'estimateur surévaluait de 39 % avant que cette fenêtre ne le corrige.*
 
+**Quand un seul chiffre ne suffit pas.** Un gain unique corrige la ville et l'autoroute de la même façon, alors que l'estimation peut être trop basse dans l'une et trop haute sur l'autre. L'application apprend donc aussi des **règles floues** : une correction pour la ville, la route, l'autoroute, la charge et le moteur froid, tirée de plusieurs pleins complets aux trajets différents.
+
+Elles ne servent qu'une fois éprouvées. Avant d'apprendre d'un plein, l'application le prédit, avec les règles et avec le gain unique. Après au moins cinq tests, et seulement si les règles sont nettement plus proches de la pompe, les estimations des trajets passent aux règles. Si elles cessent d'être meilleures, elles sont désactivées. La page de calibration du véhicule indique où en est votre voiture. Les L/100 km du plein lui-même ne changent jamais : litres pompés divisés par kilomètres parcourus, c'est déjà exact.
+
 ### Pourquoi la couverture ne fausse rien
 
 Comparer les deux chiffres **par kilomètre** fait que les kilomètres non enregistrés ne pèsent tout simplement rien. Un réservoir dont vous n'avez enregistré qu'un cinquième donne quand même un rapport non biaisé — il compte simplement moins dans le mélange. C'est pourquoi l'application affiche un pourcentage de couverture au lieu de le cacher : il dit combien faire confiance à *cette* fenêtre, pas si le calibrage est valide.
@@ -381,8 +385,8 @@ Indépendamment du gain pompe, un véhicule porte une **baseline par situation d
 
 Chaque échantillon OBD2 est classé dans une situation de conduite et ajouté à ce panier. Deux modes de classement existent :
 
-- **Basé sur les règles** — chaque échantillon appartient à exactement une situation. Net, mais une voiture qui roule à 60 km/h bascule d'un échantillon à l'autre entre « urbain » et « autoroute ».
-- **Flou** *(par défaut)* — chaque échantillon est réparti sur toutes les situations selon son degré d'appartenance. Lisse précisément là où le mode règles saute.
+- **Basé sur les règles** *(par défaut)* — chaque échantillon appartient à exactement une situation. Net, mais une voiture qui roule à 60 km/h bascule d'un échantillon à l'autre entre « urbain » et « autoroute ».
+- **Flou** — chaque échantillon est réparti sur toutes les situations selon son degré d'appartenance. Lisse précisément là où le mode règles saute.
 
 ### Ce que ça change en pratique
 
@@ -1308,7 +1312,7 @@ Chaque échantillon OBD2 est rangé dans une situation de conduite : **ralenti, 
 
 ### Basé sur les règles ou flou
 
-*Le mode flou est le défaut, et le meilleur choix pour presque tout le monde.*
+*Le mode basé sur les règles est le défaut. Le mode flou est le meilleur choix pour presque tout le monde.*
 
 - **Basé sur les règles** attribue chaque échantillon à exactement une situation. Prévisible, mais il bascule d'un échantillon à l'autre entre « urbain » et « autoroute » quand vous roulez près de la frontière — vers 60 km/h par exemple.
 - **Flou** répartit chaque échantillon sur toutes les situations selon son degré d'appartenance. Lisse précisément là où le mode règles saute, au prix d'être plus difficile à suivre échantillon par échantillon.

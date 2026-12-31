@@ -7022,6 +7022,28 @@ class AppLocalizationsEt extends AppLocalizations {
       'Reeglipõhine määrab iga sõitmisnäidise täpselt ühele olukorrale. Hämar jagab selle kõigi vahel vastavalt sobivusele — sujuvam 60 km/h lähedal või muutuvatel kallakutel, kuid täidab kõik ämrid aeglasemalt.';
 
   @override
+  String get fuzzyTripRulesTitle => 'Fuzzy trip estimates';
+
+  @override
+  String get fuzzyTripRulesWaiting =>
+      'Learns how your car uses fuel in town, on country roads, on motorways, under load and when cold. It needs full tanks with at least 60 % of the driving recorded over OBD2.';
+
+  @override
+  String fuzzyTripRulesLearning(int tested, int needed) {
+    return 'Learning: $tested of $needed test tanks. Trip estimates have not changed yet.';
+  }
+
+  @override
+  String fuzzyTripRulesNotBetter(int tested, String rules, String gain) {
+    return 'Tested on $tested tanks: $rules % off the pump, compared with $gain % for the current method. Not clearly better, so trip estimates stay as they are.';
+  }
+
+  @override
+  String fuzzyTripRulesActive(int tested, String rules, String gain) {
+    return 'In use. Tested on $tested tanks: $rules % off the pump instead of $gain %.';
+  }
+
+  @override
   String gdprPolicyLink(int version) {
     return 'Privaatsuspoliitika (versioon $version)';
   }

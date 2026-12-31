@@ -62,3 +62,4 @@ reused. If a decision is reversed, the original ADR is marked
 | 0026 | iOS recording lifecycle — what each transition promises, and the keychain accessibility it costs (#4357) | Accepted |
 | 0027 | Legacy consumption estimators — deprecated, not removed; per-field policy gated on #4231 (#4234) | Accepted |
 | 0028 | AGPL-3.0 with a commercial exception, and the name as a mark (#4442) | Accepted |
+| 0029 | Fuzzy rules learned from full tanks — per-vehicle consequents, used only once they out-predict the pump gain (#4660) | Accepted |

@@ -57,7 +57,7 @@ void main() {
     test('model and rules come from the one production engine', () {
       final v = tripConsumptionVersion();
       expect(v.model, 1);
-      expect(v.rules, 1);
+      expect(v.rules, 2);
       expect(v.calibration, isNull,
           reason: 'no gain on the figure → not attributable');
     });

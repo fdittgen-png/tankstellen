@@ -85,7 +85,7 @@ class FuzzyRuleBase {
 
   /// The shipped rule base: every consequent neutral (see the file doc).
   static const FuzzyRuleBase neutral =
-      FuzzyRuleBase(rulesVersion: 1, rules: _neutralRules);
+      FuzzyRuleBase(rulesVersion: 2, rules: _neutralRules);
 }
 
 const _speed = FuzzyVariable.speed;
@@ -123,16 +123,34 @@ const List<FuzzyRule> _neutralRules = [
     FuzzyAntecedent(_stops, FuzzyTerm.stopAndGo),
   ]),
   // Steady cruise on the flat — rolling-resistance vs aero dominated.
+  // Degraded to speed alone: most recordings have no confident grade, and
+  // without a substitute every steady kilometre fell to the default (#4660).
   FuzzyRule(id: 'rural-cruise', antecedents: [
     FuzzyAntecedent(_speed, FuzzyTerm.rural),
     FuzzyAntecedent(_accel, FuzzyTerm.steady),
     FuzzyAntecedent(_grade, FuzzyTerm.flat),
   ]),
+  FuzzyRule(
+    id: 'rural-cruise-d',
+    antecedents: [
+      FuzzyAntecedent(_speed, FuzzyTerm.rural),
+      FuzzyAntecedent(_accel, FuzzyTerm.steady),
+    ],
+    onlyWhenUnavailable: [_grade],
+  ),
   FuzzyRule(id: 'highway-cruise', antecedents: [
     FuzzyAntecedent(_speed, FuzzyTerm.highway),
     FuzzyAntecedent(_accel, FuzzyTerm.steady),
     FuzzyAntecedent(_grade, FuzzyTerm.flat),
   ]),
+  FuzzyRule(
+    id: 'highway-cruise-d',
+    antecedents: [
+      FuzzyAntecedent(_speed, FuzzyTerm.highway),
+      FuzzyAntecedent(_accel, FuzzyTerm.steady),
+    ],
+    onlyWhenUnavailable: [_grade],
+  ),
   FuzzyRule(id: 'highway-high-rpm', antecedents: [
     FuzzyAntecedent(_speed, FuzzyTerm.highway),
     FuzzyAntecedent(_rpm, FuzzyTerm.high),
