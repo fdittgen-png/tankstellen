@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/data/storage_repository.dart';
+import '../../core/logging/app_log.dart';
 import '../../core/logging/error_logger.dart';
 import '../../core/perf/launch_sync_trace.dart';
 import '../../core/privacy/consent_enforcement.dart';
@@ -144,8 +145,24 @@ class LaunchSyncPhase {
   static Future<void> runLaunchPulls(
     ProviderContainer container, {
     LaunchSyncTrace? trace,
-  }) =>
-      SyncPullCoordinator.instance.pullAll(trace: trace);
+  }) {
+    if (trace != null) unawaited(_traceLogin(trace));
+    return SyncPullCoordinator.instance.pullAll(trace: trace);
+  }
+
+  /// Every pull waits for a valid access token, and an expired one is renewed
+  /// over the network first. The SDK shares that renewal, so this span only
+  /// names a wait that otherwise shows up as "all tables are slow".
+  static Future<void> _traceLogin(LaunchSyncTrace trace) async {
+    final auth = TankSyncClient.client?.auth;
+    if (auth == null || auth.currentSession == null) return;
+    try {
+      await trace.span('sync_login', auth.getSession);
+    } catch (e, st) {
+      // The pulls hit and report the same failure.
+      log.debug('sync_login: $e\n$st', tag: 'sync');
+    }
+  }
 
   /// React to [TankSyncInit.lastOutcome] after the (timeout-bounded) init:
   ///

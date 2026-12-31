@@ -21,6 +21,7 @@ import '../../../core/domain/station.dart';
 // filters_provider directly (re-exports don't surface symbols here).
 import 'last_search_breadcrumb.dart';
 import 'search_filters_provider.dart';
+import 'launch_position_preview.dart';
 import 'search_provider_orchestration.dart';
 import 'search_result_helpers.dart';
 import '../../../core/logging/run_scope.dart';
@@ -188,10 +189,10 @@ class SearchState extends _$SearchState {
         fuelType: fuelType, radiusKm: radiusKm, sortBy: sortBy);
     await _runSearch((cancelToken) async {
       final resolved = resolveFuelAndRadius(ref, fuelType, radiusKm);
-      publishLastPositionPreview(ref,
+      final position = await fixWithPreview(ref,
           fuelType: resolved.fuelType, radiusKm: resolved.radiusKm,
-          sortBy: sortBy ?? SortBy.price, publish: (p) => state = p);
-      final position = await currentOrRecentFix(ref);
+          sortBy: sortBy ?? SortBy.price, cancelToken: cancelToken,
+          publish: (p) => state = p);
       // Superseded while the fix resolved (fuel chip, refresh): drop it.
       if (!ref.mounted || cancelToken.isCancelled) return;
       // #2872 — defence-in-depth behind getCurrentPosition's own guard:

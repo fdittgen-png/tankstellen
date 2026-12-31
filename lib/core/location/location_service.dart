@@ -80,6 +80,22 @@ class LocationService {
     return position;
   }
 
+  /// The position the phone already knows, without asking for a new fix, or
+  /// null when there is none. Never prompts: without a granted permission
+  /// the answer is null, and [getCurrentPosition] does the asking.
+  Future<Position?> getLastKnownPosition() async {
+    final permission = await _geolocator.checkPermission();
+    if (permission != LocationPermission.always &&
+        permission != LocationPermission.whileInUse) {
+      return null;
+    }
+    final last = await _geolocator.getLastKnownPosition();
+    if (last == null || !isUsableCoord(last.latitude, last.longitude)) {
+      return null;
+    }
+    return last;
+  }
+
   double distanceBetween(
     double startLat,
     double startLng,
