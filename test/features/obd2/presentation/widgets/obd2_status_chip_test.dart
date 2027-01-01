@@ -54,6 +54,8 @@ class _PinnedLinkState extends Obd2Reconnect {
   final Obd2LinkState _state;
   @override
   Obd2LinkState build() => _state;
+
+  void setLinkState(Obd2LinkState value) => state = value;
 }
 
 class _FakeStatus extends Obd2ConnectionStatus {
@@ -153,6 +155,86 @@ void main() {
         await tester.pump();
       }
     });
+
+    testWidgets('permission denial wins over stale reconnect and engine-off', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      for (final linkState in [
+        Obd2LinkState.reconnecting,
+        Obd2LinkState.engineOff,
+      ]) {
+        await _pumpChip(
+          tester,
+          snapshot: const Obd2ConnectionSnapshot(
+            state: Obd2ConnectionState.permissionDenied,
+            adapterName: 'Test adapter',
+          ),
+          pairedAdapterMac: 'AA:BB:CC',
+          linkState: linkState,
+        );
+        final dot = find.byKey(const Key('obd2StatusDot'));
+        final l = AppLocalizations.of(tester.element(dot));
+        expect(
+          find.bySemanticsLabel(l.obd2StatusPermissionDenied),
+          findsOneWidget,
+        );
+        await tester.tap(dot);
+        await tester.pumpAndSettle();
+        expect(find.text(l.obd2StatusPermissionDeniedBody), findsOneWidget);
+        expect(find.byKey(const Key('obd2StatusDotWake')), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      }
+      semantics.dispose();
+    });
+
+    for (final initialLinkState in [
+      Obd2LinkState.reconnecting,
+      Obd2LinkState.engineOff,
+    ]) {
+      testWidgets(
+        'open ${initialLinkState.name} sheet survives ready transition',
+        (tester) async {
+          await _pumpChip(
+            tester,
+            snapshot: const Obd2ConnectionSnapshot(adapterName: 'Test adapter'),
+            pairedAdapterMac: 'AA:BB:CC',
+            linkState: initialLinkState,
+          );
+          final dot = find.byKey(const Key('obd2StatusDot'));
+          final container = ProviderScope.containerOf(tester.element(dot));
+          await tester.tap(dot);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          final forget = find.byKey(const Key('obd2StatusDotForget'));
+          expect(forget, findsOneWidget);
+          if (initialLinkState == Obd2LinkState.engineOff) {
+            expect(find.byKey(const Key('obd2StatusDotWake')), findsOneWidget);
+          }
+          container
+              .read(obd2ConnectionStatusProvider.notifier)
+              .markConnected(adapterName: 'Test adapter');
+          (container.read(obd2ReconnectProvider.notifier) as _PinnedLinkState)
+              .setLinkState(Obd2LinkState.ready);
+          await tester.pumpAndSettle();
+          expect(dot, findsNothing);
+          expect(find.byKey(const Key('obd2StatusChip')), findsOneWidget);
+          expect(find.byKey(const Key('obd2StatusDotWake')), findsNothing);
+          expect(forget, findsOneWidget);
+          final l = AppLocalizations.of(tester.element(forget));
+          expect(find.text(l.obd2StatusConnectedBody), findsOneWidget);
+          await tester.tap(forget);
+          await tester.pumpAndSettle();
+          expect(forget, findsNothing);
+          expect(
+            container.read(obd2ConnectionStatusProvider).state,
+            Obd2ConnectionState.idle,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
 
     testWidgets('paired disconnected adapter keeps a pairing action', (
       tester,
