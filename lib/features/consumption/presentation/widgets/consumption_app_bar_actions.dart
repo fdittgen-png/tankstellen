@@ -33,7 +33,7 @@ enum _OverflowAction { settings }
 /// kebab so the title always has room.
 ///
 /// Visible trailing actions:
-///   1. [Obd2StatusChip] — self-hides when no adapter is connected.
+///   1. [Obd2StatusChip] — contextual connection status and adapter action.
 ///   2. Map shortcut — **Trajets only** (`tripIds != null`), opening
 ///      [TrajetsMapScreen] for the visible trips.
 ///   3. A single overflow kebab holding Export backup, Restore backup,

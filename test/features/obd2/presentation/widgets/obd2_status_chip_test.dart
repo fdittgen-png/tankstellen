@@ -4,7 +4,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tankstellen/features/obd2/data/session/obd2_link_supervisor.dart';
 import 'package:tankstellen/features/obd2/presentation/widgets/obd2_status_chip.dart';
+import 'package:tankstellen/features/obd2/providers/obd2_reconnect_provider.dart';
 import 'package:tankstellen/features/obd2/providers/obd2_connection_state_provider.dart';
 import 'package:tankstellen/core/domain/vehicle_profile.dart';
 import 'package:tankstellen/features/vehicle/providers/vehicle_providers.dart';
@@ -13,19 +15,19 @@ import 'package:tankstellen/l10n/app_localizations.dart';
 /// Pumps the chip inside a minimal MaterialApp so AppLocalizations +
 /// theme are available. [snapshot] drives the connection-state
 /// provider; [pairedAdapterMac] drives the active vehicle's paired
-/// adapter (#1695) — null means "no adapter paired", which is what
-/// flips the not-connected chip from hidden to the pairing affordance.
+/// adapter (#1695) — both paired and unpaired disconnected states keep
+/// a contextual action.
 Future<void> _pumpChip(
   WidgetTester tester, {
   required Obd2ConnectionSnapshot snapshot,
   String? pairedAdapterMac,
+  Obd2LinkState linkState = Obd2LinkState.idle,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        obd2ConnectionStatusProvider.overrideWith(
-          () => _FakeStatus(snapshot),
-        ),
+        obd2ConnectionStatusProvider.overrideWith(() => _FakeStatus(snapshot)),
+        obd2ReconnectProvider.overrideWith(() => _PinnedLinkState(linkState)),
         activeVehicleProfileProvider.overrideWith(
           () => _StubActiveVehicle(pairedAdapterMac),
         ),
@@ -34,15 +36,24 @@ Future<void> _pumpChip(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
-          appBar: AppBar(
-            actions: const [Obd2StatusChip()],
-          ),
+          appBar: AppBar(actions: const [Obd2StatusChip()]),
           body: const SizedBox.shrink(),
         ),
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (linkState == Obd2LinkState.reconnecting) {
+    await tester.pump();
+  } else {
+    await tester.pumpAndSettle();
+  }
+}
+
+class _PinnedLinkState extends Obd2Reconnect {
+  _PinnedLinkState(this._state);
+  final Obd2LinkState _state;
+  @override
+  Obd2LinkState build() => _state;
 }
 
 class _FakeStatus extends Obd2ConnectionStatus {
@@ -99,9 +110,9 @@ void main() {
       expect(button.tooltip, contains('OBD2 connected'));
     });
 
-    testWidgets('stays hidden when an adapter is paired but the '
-        'connection is in permissionDenied — Obd2StatusDot owns '
-        'that signal, the chip stays quiet', (tester) async {
+    testWidgets('permission denied shows status in the existing toolbar', (
+      tester,
+    ) async {
       await _pumpChip(
         tester,
         snapshot: const Obd2ConnectionSnapshot(
@@ -112,24 +123,66 @@ void main() {
       );
       expect(find.byKey(const Key('obd2StatusChip')), findsNothing);
       expect(find.byKey(const Key('obd2PairChip')), findsNothing);
+      final dot = find.byKey(const Key('obd2StatusDot'));
+      expect(dot, findsOneWidget);
+      expect(tester.getSize(dot).width, greaterThanOrEqualTo(48));
+      expect(tester.getSize(dot).height, greaterThanOrEqualTo(48));
+      await tester.tap(dot);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('obd2StatusDotForget')), findsOneWidget);
+    });
+
+    testWidgets('reconnect and engine-off are in the toolbar, even with '
+        'a stale connected snapshot', (tester) async {
+      for (final linkState in [
+        Obd2LinkState.reconnecting,
+        Obd2LinkState.engineOff,
+      ]) {
+        await _pumpChip(
+          tester,
+          snapshot: const Obd2ConnectionSnapshot(
+            state: Obd2ConnectionState.connected,
+            adapterName: 'Test adapter',
+          ),
+          pairedAdapterMac: 'AA:BB:CC',
+          linkState: linkState,
+        );
+        expect(find.byKey(const Key('obd2StatusDot')), findsOneWidget);
+        expect(find.byKey(const Key('obd2StatusChip')), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      }
+    });
+
+    testWidgets('paired disconnected adapter keeps a pairing action', (
+      tester,
+    ) async {
+      await _pumpChip(
+        tester,
+        snapshot: const Obd2ConnectionSnapshot(),
+        pairedAdapterMac: 'AA:BB:CC',
+      );
+      final chip = find.byKey(const Key('obd2DisconnectedChip'));
+      expect(chip, findsOneWidget);
+      expect(tester.widget<IconButton>(chip).onPressed, isNotNull);
     });
 
     testWidgets('shows a discoverable pairing affordance when NO '
         'adapter is paired (#1695)', (tester) async {
       // idle state + no paired adapter — there is no status-dot signal
       // either, so the chip surfaces a "pair an adapter" entry point.
-      await _pumpChip(
-        tester,
-        snapshot: const Obd2ConnectionSnapshot(),
-      );
+      await _pumpChip(tester, snapshot: const Obd2ConnectionSnapshot());
       expect(find.byKey(const Key('obd2StatusChip')), findsNothing);
       final pairChip = find.byKey(const Key('obd2PairChip'));
       expect(pairChip, findsOneWidget);
       expect(find.byIcon(Icons.bluetooth_searching), findsOneWidget);
       final button = tester.widget<IconButton>(pairChip);
       expect(button.tooltip, contains('Pair'));
-      expect(button.onPressed, isNotNull,
-          reason: 'tapping the pair chip must open the adapter picker');
+      expect(
+        button.onPressed,
+        isNotNull,
+        reason: 'tapping the pair chip must open the adapter picker',
+      );
     });
 
     testWidgets('tap opens a modal — proves the adapter-picker '
@@ -144,13 +197,18 @@ void main() {
       final button = tester.widget<IconButton>(
         find.byKey(const Key('obd2StatusChip')),
       );
-      expect(button.onPressed, isNotNull,
-          reason: 'tap target must fire an onPressed callback — '
-              'the adapter picker is the real target in production');
+      expect(
+        button.onPressed,
+        isNotNull,
+        reason:
+            'tap target must fire an onPressed callback — '
+            'the adapter picker is the real target in production',
+      );
     });
 
-    testWidgets('meets the android tap-target guideline (≥48 dp)',
-        (tester) async {
+    testWidgets('meets the android tap-target guideline (≥48 dp)', (
+      tester,
+    ) async {
       await _pumpChip(
         tester,
         snapshot: const Obd2ConnectionSnapshot(
@@ -158,22 +216,14 @@ void main() {
           adapterName: 'vLinker FS',
         ),
       );
-      await expectLater(
-        tester,
-        meetsGuideline(androidTapTargetGuideline),
-      );
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     });
 
-    testWidgets('the pairing affordance also meets the 48 dp guideline',
-        (tester) async {
-      await _pumpChip(
-        tester,
-        snapshot: const Obd2ConnectionSnapshot(),
-      );
-      await expectLater(
-        tester,
-        meetsGuideline(androidTapTargetGuideline),
-      );
+    testWidgets('the pairing affordance also meets the 48 dp guideline', (
+      tester,
+    ) async {
+      await _pumpChip(tester, snapshot: const Obd2ConnectionSnapshot());
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     });
   });
 }

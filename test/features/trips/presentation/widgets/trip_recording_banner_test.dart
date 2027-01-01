@@ -2,21 +2,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tankstellen/core/services/approach_detector.dart';
 import 'package:tankstellen/core/theme/contrast_utils.dart';
 import 'package:tankstellen/core/theme/fuel_colors.dart';
 import 'package:tankstellen/features/approach/providers/effective_approach_state_provider.dart';
+import 'package:tankstellen/core/domain/vehicle_profile.dart';
+import 'package:tankstellen/features/obd2/data/session/obd2_link_supervisor.dart';
 import 'package:tankstellen/features/obd2/data/session/trip_recording_controller.dart';
 import 'package:tankstellen/features/trips/domain/cold_start_baselines.dart';
 import 'package:tankstellen/features/trips/domain/situation_classifier.dart';
 import 'package:tankstellen/features/obd2/presentation/widgets/obd2_pause_banner.dart';
+import 'package:tankstellen/features/obd2/presentation/widgets/obd2_status_chip.dart';
+import 'package:tankstellen/features/obd2/providers/obd2_connection_state_provider.dart';
+import 'package:tankstellen/features/obd2/providers/obd2_reconnect_provider.dart';
+import 'package:tankstellen/features/vehicle/providers/vehicle_providers.dart';
 import 'package:tankstellen/features/trips/presentation/widgets/gps_degraded_banner.dart';
 import 'package:tankstellen/features/trips/presentation/widgets/parked_prompt_pill.dart';
 import 'package:tankstellen/features/trips/presentation/widgets/trip_recording_banner.dart';
 import 'package:tankstellen/features/trips/presentation/widgets/trip_recording_pip_view.dart';
 import 'package:tankstellen/features/trips/providers/pip_mode_provider.dart';
 import 'package:tankstellen/features/trips/providers/trip_recording_provider.dart';
+import 'package:tankstellen/l10n/app_localizations.dart';
 import 'package:tankstellen/features/profile/providers/effective_fuel_type_provider.dart';
 import 'package:tankstellen/core/domain/fuel_type.dart';
 import 'package:tankstellen/core/domain/station.dart';
@@ -45,6 +54,22 @@ class _FakeTripRecording extends TripRecording {
     stopCalls++;
     return const StoppedTripResult.empty();
   }
+}
+
+class _FakeLinkState extends Obd2Reconnect {
+  int builds = 0;
+  @override
+  Obd2LinkState build() {
+    builds++;
+    return Obd2LinkState.idle;
+  }
+
+  void setLinkState(Obd2LinkState value) => state = value;
+}
+
+class _NoActiveVehicle extends ActiveVehicleProfile {
+  @override
+  VehicleProfile? build() => null;
 }
 
 /// Fake [PipMode] notifier — pins the app's PiP-mode flag for a test.
@@ -139,6 +164,137 @@ void main() {
       expect(find.byType(Obd2PauseBanner, skipOffstage: false), findsOneWidget);
     });
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('#4678 ${brightness.name}: no idle connection strip, '
+        'the recording inset is painted and counted once', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(384, 824);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final fake = _FakeTripRecording(const TripRecordingState());
+      final link = _FakeLinkState();
+      final header = brightness == Brightness.light
+          ? const Color(0xFFF4F6F5)
+          : const Color(0xFF202322);
+      final theme = ThemeData(brightness: brightness);
+      const page = Key('tripsPage');
+      const root = Key('recordingRootBackground');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            tripRecordingProvider.overrideWith(() => fake),
+            obd2ReconnectProvider.overrideWith(() => link),
+            activeVehicleProfileProvider.overrideWith(_NoActiveVehicle.new),
+          ],
+          child: MaterialApp(
+            theme: theme.copyWith(
+              appBarTheme: theme.appBarTheme.copyWith(backgroundColor: header),
+            ),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                padding: const EdgeInsets.only(top: 28),
+                viewPadding: const EdgeInsets.only(top: 28),
+              ),
+              child: TripRecordingBanner(child: child!),
+            ),
+            home: Scaffold(
+              key: page,
+              appBar: AppBar(
+                title: const Text('Trajets'),
+                actions: const [Obd2StatusChip()],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final idleTitleY = tester.getTopLeft(find.text('Trajets')).dy;
+      final container = ProviderScope.containerOf(
+        tester.element(find.byKey(page)),
+      );
+      expect(tester.getTopLeft(find.byKey(page)).dy, 0);
+      expect(find.byKey(const Key('obd2StatusDot')), findsNothing);
+
+      // Delayed adapter readiness must change only the toolbar icon, not
+      // introduce the former 24 dp strip or consume a second top inset.
+      await tester.pump(const Duration(seconds: 3));
+      container
+          .read(obd2ConnectionStatusProvider.notifier)
+          .markConnected(adapterName: 'Test adapter');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('obd2StatusChip')), findsOneWidget);
+      expect(find.byKey(const Key('obd2StatusDot')), findsNothing);
+      expect(tester.getTopLeft(find.byKey(page)).dy, 0);
+      expect(tester.getTopLeft(find.text('Trajets')).dy, idleTitleY);
+
+      for (final state in [
+        Obd2LinkState.reconnecting,
+        Obd2LinkState.engineOff,
+      ]) {
+        link.setLinkState(state);
+        await tester.pump();
+        final dot = find.byKey(const Key('obd2StatusDot'));
+        expect(dot, findsOneWidget);
+        expect(
+          find.descendant(of: find.byKey(page), matching: dot),
+          findsOneWidget,
+        );
+        expect(tester.getTopLeft(find.byKey(page)).dy, 0);
+        expect(tester.getTopLeft(find.text('Trajets')).dy, idleTitleY);
+      }
+      link.setLinkState(Obd2LinkState.idle);
+      container
+          .read(obd2ConnectionStatusProvider.notifier)
+          .markPermissionDenied();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('obd2StatusDot')), findsOneWidget);
+      expect(tester.getTopLeft(find.byKey(page)).dy, 0);
+      expect(tester.getTopLeft(find.text('Trajets')).dy, idleTitleY);
+      container
+          .read(obd2ConnectionStatusProvider.notifier)
+          .markConnected(adapterName: 'Test adapter');
+      await tester.pumpAndSettle();
+
+      fake.setPhase(TripRecordingPhase.recording);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(page)).dy, 28);
+      expect(tester.getTopLeft(find.text('Trajets')).dy, idleTitleY);
+      expect(tester.widget<ColoredBox>(find.byKey(root)).color, header);
+      final overlay = tester
+          .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+            find.ancestor(
+              of: find.byKey(root),
+              matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+            ),
+          )
+          .value;
+      expect(overlay.statusBarColor, Colors.transparent);
+      expect(
+        overlay.statusBarIconBrightness,
+        brightness == Brightness.dark ? Brightness.light : Brightness.dark,
+      );
+      expect(
+        tester.getRect(find.byKey(root)).contains(const Offset(10, 10)),
+        isTrue,
+        reason: 'paint behind the system status-bar inset',
+      );
+
+      fake.setPhase(TripRecordingPhase.idle);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(page)).dy, 0);
+      expect(tester.getTopLeft(find.text('Trajets')).dy, idleTitleY);
+      expect(find.byKey(const Key('obd2StatusDot')), findsNothing);
+      expect(
+        link.builds,
+        1,
+        reason: 'supervisor must not restart across phases',
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
       '384dp French at 2x: degraded and paused notices never cover Stop',

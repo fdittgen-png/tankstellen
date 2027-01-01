@@ -12,12 +12,10 @@ import '../../data/session/obd2_link_supervisor.dart';
 import '../../providers/obd2_connection_state_provider.dart';
 import '../../providers/obd2_reconnect_provider.dart';
 
-/// Tiny always-visible OBD2 connection indicator (#784).
+/// Compact contextual OBD2 connection indicator (#784, #4678).
 ///
-/// Sits in the shell's app-bar area alongside the trip-recording
-/// banner. Renders as zero-size when no adapter has ever been paired
-/// — zero UX weight for unconfigured users, only appearing once the
-/// adapter is remembered.
+/// Sits in the existing vehicle toolbar, never above the system status bar.
+/// Renders as zero-size when no status needs attention.
 ///
 /// Colours:
 /// - green  = connected
@@ -62,10 +60,18 @@ class Obd2StatusDot extends ConsumerWidget {
       child: InkWell(
         key: const Key('obd2StatusDot'),
         customBorder: const CircleBorder(),
-        onTap: () => _openSheet(context, ref, snapshot, l, engineOff: engineOff),
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: reconnecting ? _PulsingDot(child: dot) : dot,
+        onTap: () => _openSheet(
+          context,
+          ref,
+          snapshot,
+          l,
+          engineOff: engineOff,
+          reconnecting: reconnecting,
+        ),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(child: reconnecting ? _PulsingDot(child: dot) : dot),
         ),
       ),
     );
@@ -93,6 +99,7 @@ class Obd2StatusDot extends ConsumerWidget {
     Obd2ConnectionSnapshot snapshot,
     AppLocalizations l, {
     bool engineOff = false,
+    bool reconnecting = false,
   }) {
     final name = snapshot.adapterName ?? (l.obd2StatusNoAdapter);
     final mac = snapshot.adapterMac;
@@ -117,12 +124,16 @@ class Obd2StatusDot extends ConsumerWidget {
                   Text(
                     engineOff
                         ? l.obd2StatusEngineOffBody
+                        : reconnecting
+                        ? l.obd2ReconnectInProgress
                         : _description(snapshot.state, l),
                     style: Theme.of(ctx).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 4,
                     children: [
                       TextButton(
                         key: const Key('obd2StatusDotForget'),
@@ -198,9 +209,10 @@ class _PulsingDotState extends State<_PulsingDot>
 
   @override
   Widget build(BuildContext context) => FadeTransition(
-        opacity: Tween<double>(begin: 0.35, end: 1).animate(
-          CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-        ),
-        child: widget.child,
-      );
+    opacity: Tween<double>(
+      begin: 0.35,
+      end: 1,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut)),
+    child: widget.child,
+  );
 }
