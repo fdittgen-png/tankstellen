@@ -48,6 +48,9 @@ class _GatedLocationService implements LocationService {
   }
 
   @override
+  Future<Position?> getLastKnownPosition() async => null;
+
+  @override
   double distanceBetween(double a, double b, double c, double d) => 0;
 }
 

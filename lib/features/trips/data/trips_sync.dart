@@ -4,13 +4,13 @@
 import 'dart:async';
 
 import 'trip_history_repository.dart';
-import 'trip_history_payload_reader.dart';
 import '../../../core/sync/deletions_sync.dart';
 import '../../../core/sync/locally_retained_ids.dart';
 import '../../../core/sync/sync_pull_lease.dart';
 import '../../../core/sync/sync_transport.dart';
 import 'trips_sync_json.dart';
 import 'trips_sync_rows.dart';
+import 'trips_upload.dart';
 import '../../../core/logging/error_logger.dart';
 import '../../../core/logging/app_log.dart';
 import '../../../core/sync/sync_row_ops.dart';
@@ -284,9 +284,7 @@ class TripsSync {
       // upload still carries the samples/gpsd blob. A failed hydrate
       // falls back to the entry we have (summary heals, details retry
       // on the next pass — same as a pre-#3613 0-sample entry).
-      final uploadable = await hydrateTripEntries(localOnly, loadFull);
-      SyncPullLease.current?.checkLive();
-      await _uploadBatch(t, uploadable);
+      await TripsUpload.uploadInBatches(t, localOnly, loadFull);
 
       // Decode server-only rows (off the UI isolate, #3451) and return the
       // union the launch caller persists back to Hive (#2239 pins mergeRows).
@@ -306,36 +304,6 @@ class TripsSync {
       if (_fenced(e, 'merge')) return localEntries;
       log.error(e, st, layer: ErrorLayer.sync, context: const {'where': 'TripsSync.merge FAILED'});
       return localEntries;
-    }
-  }
-
-  /// Bulk-upload [entries] to `trip_summaries` + `trip_details` in one
-  /// upsert each (#2319), preserving the single-trip contracts: null-
-  /// timestamp entries are skipped (NOT-NULL summary columns), entries
-  /// with no samples/gpsd add no details row, and the two upserts are
-  /// isolated so one failure never blocks the other. The single-trip
-  /// [uploadSummary] path is untouched.
-  static Future<void> _uploadBatch(
-    SyncTransport t,
-    List<TripHistoryEntry> entries,
-  ) async {
-    await _batchUpsert(t, 'trip_summaries', TripsSyncRows.buildSummaryRows(entries, t.userId));
-    await _batchUpsert(t, 'trip_details', TripsSyncRows.buildDetailRows(entries, t.userId));
-  }
-
-  /// A fenced upsert (#4337/#4377) is NOT isolated: it rethrows so the
-  /// merge stops at once instead of trying the next table.
-  static Future<void> _batchUpsert(
-    SyncTransport t,
-    String table,
-    List<Map<String, dynamic>> rows,
-  ) async {
-    if (rows.isEmpty) return;
-    try {
-      await t.upsert(table, rows, onConflict: 'user_id,id');
-    } catch (e, st) {
-      if (e is SyncFencedException || e is SyncPullAbandonedException) rethrow;
-      log.error(e, st, layer: ErrorLayer.sync, context: {'where': 'TripsSync._batchUpsert $table FAILED'});
     }
   }
 

@@ -55,6 +55,12 @@ app's share sheet or a cable copy on iOS) after each run — each export
 gets its own timestamped filename, so runs never collide, but they also
 never get automatically bundled off-device for you.
 
+Two spans name the waits that make one start slow and the next one quick:
+`location_fix` is the launch's first wait for a fresh position, and
+`sync_login` is the renewal of an expired TankSync login, which every table
+pull waits for. A long one with an empty `jankFrames` means the app was
+waiting, not frozen.
+
 The fields that matter for this procedure, all already in the document
 (see `startup_trace_export.dart` for the exact shape):
 

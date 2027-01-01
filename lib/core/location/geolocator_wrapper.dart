@@ -96,6 +96,9 @@ class GeolocatorWrapper {
     );
   }
 
+  Future<Position?> getLastKnownPosition() =>
+      Geolocator.getLastKnownPosition(forceAndroidLocationManager: forceLocationManager);
+
   double distanceBetween(
     double startLat,
     double startLng,
