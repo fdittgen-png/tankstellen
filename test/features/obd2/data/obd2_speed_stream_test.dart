@@ -77,6 +77,16 @@ class _ThrowingTransport implements Obd2Transport {
   }
 }
 
+class _HeldReadTransport extends _FakeTransport {
+  _HeldReadTransport() : super(Queue<int?>());
+  final gate = Completer<String>();
+  @override
+  Future<String> sendCommand(String command) {
+    sendCalls++;
+    return gate.future;
+  }
+}
+
 void main() {
   silenceErrorLoggerSpool();
   const Duration shortPoll = Duration(milliseconds: 5);
@@ -102,6 +112,34 @@ void main() {
 
       expect(received, [20.0, 25.0, 30.0],
           reason: 'each successful read must emit one km/h sample');
+    });
+  });
+
+  test('#4680 slow PID read is single-flight; drop ends stream once',
+      () {
+    fakeAsync((async) {
+      final transport = _HeldReadTransport();
+      final stream = Obd2SpeedStream(Obd2Service(transport),
+          mac: mac, pollPeriod: shortPoll);
+      final samples = <double>[];
+      final errors = <Object>[];
+      int done = 0;
+      final sub = stream.stream.listen(samples.add,
+          onError: (Object e) => errors.add(e), onDone: () => done++);
+      async.elapse(shortPoll * 20);
+      expect(transport.sendCalls, 1,
+          reason: 'slow read cannot fill the adapter queue');
+      unawaited(transport.disconnect());
+      async.elapse(shortPoll * 2);
+      expect(errors, hasLength(1));
+      expect(done, 1);
+      transport.gate.complete('41 0D 25');
+      async.flushMicrotasks();
+      async.elapse(shortPoll * 20);
+      expect(samples, isEmpty, reason: 'late read belongs to dead connection');
+      expect(transport.sendCalls, 1);
+      unawaited(sub.cancel());
+      async.flushMicrotasks();
     });
   });
 

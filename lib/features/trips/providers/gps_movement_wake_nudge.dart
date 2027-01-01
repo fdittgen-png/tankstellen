@@ -4,8 +4,8 @@
 /// #3570 — sustained-movement wake nudge for a parked OBD2 link.
 ///
 /// A supervisor parked in `engineOff` never re-arms on its own; sustained
-/// supra-threshold GPS speed during an active GPS-only recording is proof
-/// the engine is running, so the recording pipeline nudges `wake()`.
+/// supra-threshold GPS speed during an active GPS-only recording shows
+/// the car is moving (not proof the engine is running), so the recording pipeline nudges `wake()`.
 /// Throttled so a genuinely absent adapter costs one dial ladder per
 /// [nudgeInterval], not one per GPS fix. Pure counter + clock state —
 /// the pipeline injects the [wake] callback (and tests a fake [now]),
@@ -40,7 +40,7 @@ class GpsMovementWakeNudge {
 
   /// Feed one GPS ground-speed sample (km/h).
   void onSpeed(double speedKmh) {
-    if (speedKmh < speedThresholdKmh) {
+    if (!speedKmh.isFinite || speedKmh < speedThresholdKmh) {
       _supraCount = 0;
       return;
     }

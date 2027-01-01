@@ -46,6 +46,13 @@ class _NeverAnsweringTransport extends FakeObd2Transport {
   }
 }
 
+class _GatedAtzTransport extends FakeObd2Transport {
+  final answer = Completer<String>();
+  @override
+  Future<String> sendCommand(String cmd) =>
+      cmd.trim() == 'ATZ' ? answer.future : super.sendCommand(cmd);
+}
+
 void main() {
   late StreamController<Obd2LinkDropEvent> drops;
   late _ScriptedDialer dialer;
@@ -64,6 +71,29 @@ void main() {
   });
 
   tearDown(() => drops.close());
+
+  test('#4680 automated connect during a retry wait cannot bypass backoff',
+      () {
+    fakeAsync((async) {
+      dialer.enqueue(null);
+      final sup = build();
+      sup.notifyDrop('initial failure');
+      async.flushMicrotasks();
+      expect(dialer.calls, 1);
+      var overrideCalls = 0;
+      unawaited(sup.connectWith(() async {
+        overrideCalls++;
+        return _liveService();
+      }, automated: true));
+      async.flushMicrotasks();
+      expect(overrideCalls, 0);
+      expect(dialer.calls, 1);
+      async.elapse(const Duration(milliseconds: 600));
+      expect(dialer.calls, 2);
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
 
   test('drop → immediate dial → ready on success', () {
     fakeAsync((async) {
@@ -382,6 +412,32 @@ void main() {
       });
     });
 
+    for (final (reply, confirmed) in [
+      ('ELM327 v2.3>', true),
+      ('ATZ\rSTN1110 v4.0.4>', true),
+      ('NO DATA>', false),
+      ('?>', false),
+    ]) {
+      test('reset confirmation is based on the chip boot banner: $reply', () {
+        fakeAsync((async) {
+          final transport = FakeObd2Transport({'ATZ': reply});
+          unawaited(transport.connect());
+          dialer.enqueue(Obd2Service(transport));
+          dialer.enqueue(null);
+          final sup = build();
+          unawaited(sup.connect());
+          async.flushMicrotasks();
+          var reported = false;
+          unawaited(sup.resetLink(onChipResetConfirmed: () => reported = true));
+          async.flushMicrotasks();
+          expect(reported, confirmed);
+          expect(sup.state.value, Obd2LinkState.reconnecting);
+          unawaited(sup.dispose());
+          async.flushMicrotasks();
+        });
+      });
+    }
+
     test('with NO live link the ATZ step is skipped and the reset is just '
         'a fresh user dial (also usable from the userDisconnected park)',
         () {
@@ -408,7 +464,9 @@ void main() {
         final sup = build();
         unawaited(sup.connect());
         async.flushMicrotasks();
-        final first = sup.resetLink();
+        var chipConfirmed = false;
+        final first = sup.resetLink(
+            onChipResetConfirmed: () => chipConfirmed = true);
         final second = sup.resetLink();
         expect(identical(first, second), isTrue);
         unawaited(sup.disconnect());
@@ -416,8 +474,52 @@ void main() {
         async.flushMicrotasks();
         expect(sup.state.value, Obd2LinkState.userDisconnected);
         expect(sup.service, isNull);
+        expect(chipConfirmed, isFalse);
         unawaited(sup.dispose());
         async.flushMicrotasks();
+      });
+    });
+
+    test('late boot banner from a cancelled reset cannot confirm a new one',
+        () {
+      fakeAsync((async) {
+        final transport = _GatedAtzTransport();
+        unawaited(transport.connect());
+        dialer.enqueue(Obd2Service(transport));
+        dialer.enqueue(null);
+        final sup = build();
+        unawaited(sup.connect());
+        async.flushMicrotasks();
+        var confirmed = false;
+        unawaited(sup.resetLink(onChipResetConfirmed: () => confirmed = true));
+        async.flushMicrotasks();
+        unawaited(sup.disconnect());
+        async.flushMicrotasks();
+        transport.answer.complete('ELM327 v2.3>');
+        async.flushMicrotasks();
+        expect(confirmed, isFalse);
+        expect(sup.state.value, Obd2LinkState.userDisconnected);
+        unawaited(sup.dispose());
+        async.flushMicrotasks();
+      });
+    });
+
+    test('late boot banner after disposal is ignored', () {
+      fakeAsync((async) {
+        final transport = _GatedAtzTransport();
+        unawaited(transport.connect());
+        dialer.enqueue(Obd2Service(transport));
+        final sup = build();
+        unawaited(sup.connect());
+        async.flushMicrotasks();
+        var confirmed = false;
+        unawaited(sup.resetLink(onChipResetConfirmed: () => confirmed = true));
+        async.flushMicrotasks();
+        unawaited(sup.dispose());
+        async.flushMicrotasks();
+        transport.answer.complete('ELM327 v2.3>');
+        async.flushMicrotasks();
+        expect(confirmed, isFalse);
       });
     });
 
@@ -434,12 +536,15 @@ void main() {
         expect(sup.service, same(wedged));
 
         Obd2Service? redialed;
-        unawaited(sup.resetLink().then((s) => redialed = s));
+        var chipConfirmed = false;
+        unawaited(sup.resetLink(onChipResetConfirmed: () => chipConfirmed = true)
+            .then((s) => redialed = s));
         async.elapse(const Duration(seconds: 5)); // past the ATZ bound
         async.flushMicrotasks();
         expect(redialed, same(fresh),
             reason: 'the ATZ timeout is swallowed; the recycle+redial is '
                 'the real reset');
+        expect(chipConfirmed, isFalse);
         unawaited(sup.dispose());
         async.flushMicrotasks();
       });

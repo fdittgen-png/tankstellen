@@ -1,10 +1,14 @@
 // Copyright (c) 2026 Florian DITTGEN
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tankstellen/features/trips/presentation/widgets/gps_degraded_banner.dart';
 import 'package:tankstellen/features/obd2/presentation/widgets/obd2_pause_banner.dart';
+import 'package:tankstellen/features/obd2/data/session/obd2_link_supervisor.dart';
+import 'package:tankstellen/features/obd2/providers/obd2_reconnect_provider.dart';
 // `trip_recording_provider.dart` re-exports TripRecordingPhase + State.
 import 'package:tankstellen/features/trips/providers/trip_recording_provider.dart';
 
@@ -41,6 +45,23 @@ class _FakeTripRecording extends TripRecording {
   Future<StoppedTripResult> stop({bool automatic = false}) async {
     stopCalls++;
     return const StoppedTripResult.empty();
+  }
+}
+
+class _SlowReset extends Obd2Reconnect {
+  final pending = Completer<bool>();
+  int calls = 0;
+  void Function()? confirmChip;
+  @override
+  Obd2LinkState build() => Obd2LinkState.reconnecting;
+  @override
+  bool get carAsleep => false;
+  @override
+  Future<bool> resetConnection({bool automatic = false,
+      void Function()? onChipResetConfirmed}) {
+    calls++;
+    confirmChip = onChipResetConfirmed;
+    return pending.future;
   }
 }
 
@@ -138,6 +159,57 @@ void main() {
       expect(fake.resumeCalls, 0);
       expect(find.byType(SnackBar), findsOneWidget,
           reason: 'the honest outcome snackbar surfaces');
+    });
+
+    testWidgets('#4680 a slow reset releases the button after 30 seconds',
+        (tester) async {
+      final fake = _FakeTripRecording(const TripRecordingState(
+        phase: TripRecordingPhase.degradedGpsOnly,
+        recoveryExhausted: true,
+      ));
+      final owner = _SlowReset();
+      await pumpApp(tester, const _Host(), overrides: [
+        tripRecordingProvider.overrideWith(() => fake),
+        obd2ReconnectProvider.overrideWith(() => owner),
+      ]);
+      await tester.pump(_pastDebounce);
+      await tester.pumpAndSettle();
+      final reset = find.byKey(const Key('gpsDegradedBannerReset'));
+      await tester.tap(reset);
+      await tester.pump();
+      expect(tester.widget<TextButton>(reset).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pump();
+      expect(tester.widget<TextButton>(reset).onPressed, isNotNull);
+      expect(find.text('Reconnecting to your OBD2 adapter…'), findsOneWidget);
+      expect(owner.calls, 1);
+      expect(fake.stopCalls, 0);
+      expect(fake.resumeCalls, 0);
+      owner.pending.complete(false);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('#4680 a confirmed chip reset with no link reports the retry',
+        (tester) async {
+      final fake = _FakeTripRecording(const TripRecordingState(
+        phase: TripRecordingPhase.degradedGpsOnly,
+        recoveryExhausted: true,
+      ));
+      final owner = _SlowReset();
+      await pumpApp(tester, const _Host(), overrides: [
+        tripRecordingProvider.overrideWith(() => fake),
+        obd2ReconnectProvider.overrideWith(() => owner),
+      ]);
+      await tester.pump(_pastDebounce);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('gpsDegradedBannerReset')));
+      await tester.pump();
+      owner.confirmChip!();
+      owner.pending.complete(false);
+      await tester.pumpAndSettle();
+      expect(find.text('Adapter reset — reconnecting in the background'),
+          findsOneWidget);
+      expect(fake.stopCalls, 0);
     });
 
     testWidgets(

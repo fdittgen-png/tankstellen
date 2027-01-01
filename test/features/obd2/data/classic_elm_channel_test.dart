@@ -513,6 +513,20 @@ void main() {
       expect(channel.isOpen, isFalse);
     });
 
+    test('#4680 repeated close of old channel cannot close new socket',
+        () async {
+      final old = ClassicElmChannel(address: 'AA:01', plugin: fake);
+      await old.open();
+      await old.close();
+      final fresh = ClassicElmChannel(address: 'AA:02', plugin: fake);
+      await fresh.open();
+      await old.close(); // delayed duplicate teardown from an old owner
+      expect(fake.disconnectCallCount, 1);
+      expect(fresh.isOpen, isTrue);
+      await fresh.close();
+      expect(fake.disconnectCallCount, 2);
+    });
+
     test('close before open does not throw', () async {
       final channel = ClassicElmChannel(address: 'AA:BB', plugin: fake);
 

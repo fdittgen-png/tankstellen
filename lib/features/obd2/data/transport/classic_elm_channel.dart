@@ -76,6 +76,7 @@ class ClassicElmChannel implements ElmByteChannel {
   /// unexpected drop (which would spuriously kick the reconnect loop after a
   /// normal disconnect).
   bool _closing = false;
+  Future<void>? _closePending;
 
   /// #3019 — fire the proactive link-drop signal exactly once per UNEXPECTED
   /// drop. Suppressed during a deliberate [close] (a normal teardown is not a
@@ -101,13 +102,13 @@ class ClassicElmChannel implements ElmByteChannel {
   @override
   Future<void> open() async {
     if (_open) return;
-    // #3179 — make the channel safely RE-openable. The transport's open-retry
-    // loop (#2906) and the reconnect path call close() + open() on the SAME
-    // instance; close() closed `_incoming` and latched `_closing`, and
-    // neither was ever undone — so the "recovered" link was a zombie (bytes
-    // silently dropped by the #2953 guard, the proactive drop signal
-    // suppressed forever). Reset both latches and, when a prior close()
-    // closed the controller, recreate it before connecting.
+    final priorClose = _closePending;
+    if (priorClose != null) {
+      await priorClose;
+      _closePending = null;
+    }
+    // #3179 — same-channel retry must restore the incoming stream and
+    // reset both latches after a completed close.
     _closing = false;
     _dropSignalled = false;
     if (_incoming.isClosed) {
@@ -369,7 +370,13 @@ class ClassicElmChannel implements ElmByteChannel {
   }
 
   @override
-  Future<void> close() async {
+  Future<void> close() => _closePending ??= _closeOnce();
+
+  // Native Classic disconnect acts on the plugin's current socket, not
+  // a per-Dart-channel handle. A stale service's second close must never
+  // disconnect the freshly recovered socket. Reset this lease only on
+  // an intentional reopen of this same channel.
+  Future<void> _closeOnce() async {
     // #3421 — stamp the cooldown only when a LINK was actually torn down
     // (live, or dropped and signalled): a close() after a FAILED open has
     // nothing to cool down, and stamping it would needlessly delay the

@@ -70,6 +70,28 @@ void main() {
 
   tearDown(() async => drops.close());
 
+  test('#4680 continued motion keeps failed dials on the bounded fast ladder',
+      () {
+    fakeAsync((async) {
+      dialer.enqueue(null);
+      final sup = build();
+      power.noteMotion();
+      sup.notifyDrop('outage while moving');
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 10));
+      expect(dialer.calls, greaterThan(3));
+      expect(sup.inStandDown, isFalse);
+      expect(sup.currentBackoffMs, lessThanOrEqualTo(2000));
+      expect(power.engineRunning, isFalse);
+      nowValue = nowValue.add(const Duration(minutes: 2));
+      async.elapse(const Duration(seconds: 3));
+      expect(sup.inStandDown, isTrue,
+          reason: 'stale motion no longer suppresses parked storm protection');
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
   test('a drop while the car is ASLEEP parks engineOff — zero dials', () {
     fakeAsync((async) {
       dialer.enqueue(_liveService());

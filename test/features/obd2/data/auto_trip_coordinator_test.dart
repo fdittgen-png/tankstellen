@@ -3,6 +3,7 @@
 
 import 'dart:collection';
 
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tankstellen/core/logging/error_logger.dart';
 import 'package:tankstellen/core/telemetry/collectors/breadcrumb_collector.dart';
@@ -210,6 +211,16 @@ void main() {
     await Future<void>.delayed(shortPoll * (count * 2 + 1));
   }
 
+  // Observe the state transition, rather than assuming a loaded runner
+  // has dispatched all timer ticks in a fixed short wall-clock wait.
+  Future<void> waitForCondition(bool Function() condition) async {
+    final deadline = Stopwatch()..start();
+    while (!condition() && deadline.elapsed < const Duration(seconds: 2)) {
+      await Future<void>.delayed(shortPoll);
+    }
+    expect(condition(), isTrue);
+  }
+
   test('3 consecutive supra-threshold samples trigger startTrip exactly once',
       () async {
     final fake = buildFakeService([20, 25, 30, 40, 45, 50]);
@@ -220,7 +231,7 @@ void main() {
     listener.emitConnected(mac);
     // Wait long enough for the opener to resolve and the speed stream
     // to deliver three reads.
-    await pumpSpeedTicks(4);
+    await waitForCondition(() => startTripCalls == 1);
 
     expect(startTripCalls, 1,
         reason: '3 consecutive supra-threshold samples must trigger '
@@ -302,7 +313,7 @@ void main() {
 
     await coordinator.start();
     listener.emitConnected(mac);
-    await pumpSpeedTicks(4);
+    await waitForCondition(() => startTripCalls == 1);
     expect(startTripCalls, 1);
 
     listener.emitDisconnected(mac);
@@ -346,31 +357,28 @@ void main() {
   });
 
   test('disconnect timer fires → stopAndSaveAutomatic called once', () async {
+    // The timer is armed by an asynchronous listener. Wait for observed
+    // state, not a wall-clock sleep that can expire before a loaded
+    // worker has dispatched the event. The deadline still fails a hang.
     final fake = buildFakeService([20, 25, 30]);
     opener.queue.add(fake.service);
     coordinator = buildCoordinator();
 
     await coordinator.start();
     listener.emitConnected(mac);
-    await pumpSpeedTicks(4);
-    expect(startTripCalls, 1);
+    await waitForCondition(() => startTripCalls == 1);
 
     listener.emitDisconnected(mac);
-    // Wait past the debounce window so the timer fires.
-    await Future<void>.delayed(shortDelay * 3);
-
+    await waitForCondition(() => stopAndSaveCalls == 1);
+    await Future<void>.delayed(shortDelay * 2);
     expect(stopAndSaveCalls, 1,
         reason: 'timer fire must call stopAndSaveAutomatic exactly once');
 
-    final List<AutoRecordEventKind> kinds =
-        AutoRecordTraceLog.snapshot().map((e) => e.kind).toList();
-    final int firedAt =
-        kinds.indexOf(AutoRecordEventKind.disconnectTimerFired);
-    final int savedAt = kinds.indexOf(AutoRecordEventKind.tripSavedAuto);
-    expect(firedAt, greaterThan(-1),
-        reason: 'timer fire must record disconnectTimerFired');
-    expect(savedAt, greaterThan(firedAt),
-        reason: 'tripSavedAuto must follow disconnectTimerFired');
+    final kinds = AutoRecordTraceLog.snapshot().map((e) => e.kind).toList();
+    final firedAt = kinds.indexOf(AutoRecordEventKind.disconnectTimerFired);
+    final savedAt = kinds.indexOf(AutoRecordEventKind.tripSavedAuto);
+    expect(firedAt, greaterThan(-1));
+    expect(savedAt, greaterThan(firedAt));
   });
 
   test('disconnect with no active trip → orphan session is closed', () async {
@@ -512,7 +520,7 @@ void main() {
 
     await coordinator.start();
     listener.emitConnected(mac);
-    await pumpSpeedTicks(4);
+    await waitForCondition(() => startTripCalls == 1);
     expect(startTripCalls, 1);
 
     listener.emitDisconnected(mac);

@@ -89,7 +89,7 @@ class _Obd2AutoResetState extends ConsumerState<Obd2AutoReset> {
       _timer = null;
       if (!mounted || !widget.armed || _fired) return;
       setState(() => _fired = true);
-      unawaited(runObd2ConnectionReset(context, ref));
+      unawaited(runObd2ConnectionReset(context, ref, automatic: true));
     });
   }
 

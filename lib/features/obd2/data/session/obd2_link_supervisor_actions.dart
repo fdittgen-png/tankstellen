@@ -3,33 +3,75 @@
 
 part of 'obd2_link_supervisor.dart';
 
-/// #3676 / #3035 — the supervisor's user-facing link ACTIONS (hard
-/// reset, engine-off park, wake), split out of
-/// `obd2_link_supervisor.dart` as a `part` extension to keep that file
-/// under the #1680 length ratchet. Same library, so the extension
-/// reaches the class's private state directly.
+/// #3676/#3035 — supervisor link actions (reset, park, wake).
 extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
-  /// #3676 — user-initiated HARD reset of the whole link.
-  ///
-  /// 1. Best-effort `ATZ` on the live adapter — a full ELM327 chip
-  ///    reset, the closest software equivalent to power-cycling the
-  ///    dongle. Bounded and swallowed: a wedged/dead link cannot take
-  ///    the command, and the fresh init after the redial begins with
-  ///    ATZ anyway, so the recycle below is never blocked on it.
-  /// 2. A fresh [connect]: clears the user park + the #3603 stand-down
-  ///    escalation, recycles whatever half-dead service is still held
-  ///    (full close, fresh socket — research rule 8) and dials anew
-  ///    through the single-flight machinery.
-  Future<Obd2Service?> resetLink() =>
-      _resetInFlight ??= _resetOnce().whenComplete(() => _resetInFlight = null);
+  /// Best-effort teardown; a failed disconnect never derails the loop.
+  Future<void> _release(Obd2Service? dead, String where) {
+    final prior = _releaseInFlight;
+    if (dead == null) return prior ?? Future<void>.value();
+    final pending = prior == null
+        ? _releaseNow(dead, where)
+        : prior.then((_) => _releaseNow(dead, where));
+    _releaseInFlight = pending;
+    return pending.whenComplete(() {
+      if (identical(_releaseInFlight, pending)) _releaseInFlight = null;
+    });
+  }
 
-  Future<Obd2Service?> _resetOnce() async {
-    if (_disposed) return null;
+  Future<void> _releaseNow(Obd2Service dead, String where) async {
+    try {
+      await dead.disconnect();
+    } catch (e, st) {
+      log.error(e, st, layer: ErrorLayer.other, context: {'where': 'Obd2LinkSupervisor.$where'});
+    }
+  }
+
+  /// A multi-rung dial checks its captured intent before each next rung.
+  bool Function() captureDialIntent() {
     final intent = _intent;
+    return () => !_disposed && intent == _intent;
+  }
+
+  /// Keep ownership of a timed-out dial until its late result is closed.
+  /// A Future timeout is not native socket cancellation (#4680).
+  void holdDialDrain(Future<void> drain) {
+    _dialDrain = drain;
+    unawaited(drain.whenComplete(() {
+      if (identical(_dialDrain, drain)) _dialDrain = null;
+    }));
+  }
+
+  /// #3676/#4680 — bounded best-effort ATZ then a fresh user-intent dial.
+  /// The obsolete attempt drains before a reset opens another socket.
+  Future<Obd2Service?> resetLink({bool automatic = false,
+      VoidCallback? onChipResetConfirmed}) {
+    // The banner's automatic reset must not cancel the supervisor's own
+    // dial, close, scheduled retry, or user/engine park. Only a manual
+    // request supersedes a pending attempt.
+    if (automatic && (!_mayAutoDial || inStandDown ||
+        _attemptInFlight != null || _releaseInFlight != null ||
+        _backoffTimer != null)) {
+      return Future<Obd2Service?>.value();
+    }
+    if (_resetInFlight != null && _resetIntent == _intent) return _resetInFlight!;
+    final intent = ++_intent;
+    _resetIntent = intent;
+    return _resetInFlight = _resetOnce(intent, onChipResetConfirmed).whenComplete(() {
+      if (_resetIntent == intent) _resetInFlight = null;
+    });
+  }
+
+  Future<Obd2Service?> _resetOnce(int intent, VoidCallback? confirmed) async {
+    if (_disposed) return null;
     final live = _service;
     if (live != null) {
       try {
-        await live.sendCommand('ATZ').timeout(const Duration(seconds: 4));
+        final reply = await live.sendCommand('ATZ').timeout(const Duration(seconds: 4));
+        // A recognized boot banner proves reset, not just a prompt or NO DATA.
+        if (!_disposed && intent == _intent && RegExp(r'(?:^|[\r\n])\s*(?:ELM327|STN\d{4})\s+v\d',
+            caseSensitive: false).hasMatch(reply)) {
+          confirmed?.call();
+        }
         BreadcrumbCollector.add('obd2: adapter chip reset (ATZ) sent');
       } catch (e, st) {
         // Best-effort by contract — the recycle below is the real reset;
@@ -52,7 +94,9 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
   void noteEngineOff() {
     if (_disposed || _state.value == Obd2LinkState.userDisconnected) return;
     _cancelBackoffTimer();
+    final dead = _service;
     _service = null;
+    unawaited(_release(dead, 'engineOff'));
     _attemptCount = 0;
     _standDown.reset(); // #3603 — the park itself is the stand-down
     // #3534 — the checklist's "engine-off parks the loop" line item.
@@ -75,7 +119,8 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
       unawaited(_attempt(userInitiated: false));
       return;
     }
-    if (_state.value == Obd2LinkState.reconnecting && _standDown.active) {
+    if (_state.value == Obd2LinkState.reconnecting && _standDown.active &&
+        !_standDown.userActionRequired) {
       _standDown.reset(); // #3642 — movement exits the escalated hold
       _backoff.reset();
       if (_attemptInFlight == null) {
@@ -99,6 +144,12 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
         ReconnectStandDown.traffickedSendThreshold;
     _service = null;
     if (dead == null) {
+      // The old socket can emit a second drop during its close, or
+      // an attempted connection can emit its own failure edge. Neither
+      // may start a competing dial or park a newer attempt.
+      if (_releaseInFlight != null || _attemptInFlight != null) {
+        return;
+      }
       _dropTail(reason, trafficked: trafficked);
       return;
     }
@@ -111,26 +162,12 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
     // meanwhile); the socket closes FIRST (the adapter's single RFCOMM
     // channel is free before any redial), then the normal drop path runs.
     if (_mayAutoDial) _setState(Obd2LinkState.reconnecting);
-    unawaited(() async {
-      await _release(dead, 'notifyDrop');
-      if (_disposed) return;
-      _dropTail(reason, trafficked: trafficked);
-    }());
+    _releaseAfterDrop(dead, 'notifyDrop', reason, trafficked: trafficked);
   }
 
-  /// #3776 (Epic #3775) — a DELIBERATE death of a supervisor-owned link,
-  /// reported by the layer that decided it (the trip's drop verdict, the
-  /// self-test, a reset). Deliberate closes are suppressed from the
-  /// transport drop signal by design (`_closing` latches, the ElmSession
-  /// detach), so without this seam the supervisor keeps believing a dead
-  /// socket is `ready` — the 2026-08-25 zero-engine-data field trip.
-  ///
-  /// Returns false when [service] is not the supervised link: the caller
-  /// owns it and must close it itself. When it IS the supervised link:
-  /// takes it out of circulation synchronously (state leaves `ready`
-  /// before the first await, so no consumer adopts the corpse), closes
-  /// the socket FIRST (frees the adapter's single RFCOMM channel before
-  /// any redial), then runs the normal drop path.
+  /// #3776 — deliberate death of an owned link (trip/self-test/reset).
+  /// The caller closes only a service the supervisor does not own.
+  /// Remove ownership synchronously; close before the next dial.
   bool reportServiceDead(Obd2Service service, {required String reason}) {
     if (_disposed) return false;
     if (!identical(_service, service)) return false;
@@ -138,19 +175,28 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
         ReconnectStandDown.traffickedSendThreshold;
     _service = null;
     if (_mayAutoDial) _setState(Obd2LinkState.reconnecting);
-    unawaited(() async {
-      await _release(service, 'reportServiceDead');
-      if (_disposed) return;
-      _dropTail('external:$reason', trafficked: trafficked);
-    }());
+    _releaseAfterDrop(service, 'reportServiceDead', 'external:$reason',
+        trafficked: trafficked);
     return true;
   }
 
-  /// #3777 (Epic #3775) — level-triggered corpse self-heal: the state
-  /// says `ready` but the held service's transport is dead (a deliberate
-  /// close that bypassed [reportServiceDead], or a suppressed platform
-  /// teardown). Any consumer that finds itself dataless may call this at
-  /// any time; a genuinely live link is a no-op.
+  // Hold the close lease before yielding, even when a caller sees the
+  // service reference already cleared. The tail belongs to this intent,
+  // not to a later reset/stop or dial that joined the close.
+  void _releaseAfterDrop(Obd2Service dead, String where, String reason,
+      {required bool trafficked}) {
+    final intent = _intent;
+    final pending = _release(dead, where);
+    unawaited(pending.then((_) {
+      if (_disposed || intent != _intent || _service != null ||
+          _attemptInFlight != null) {
+        return;
+      }
+      _dropTail(reason, trafficked: trafficked);
+    }));
+  }
+
+  /// #3777 — self-heal a ready state holding a dead or absent service.
   void ensureLive({String reason = 'ensureLive'}) {
     if (_disposed || _state.value != Obd2LinkState.ready) return;
     final svc = _service;
@@ -195,21 +241,8 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
           '(${_state.value}) — not dialing');
       return;
     }
-    // #3859 (Epic #3855) — the car is ASLEEP (alternator voltage gone,
-    // bus silent): this drop is the adapter going to sleep behind a
-    // parked car, not a link to recover. Dialing now is what the field
-    // storms were made of — 23 s RFCOMM timeouts against a dongle at
-    // 3 mA, feeding the stand-down with failures that were never
-    // failures. Park; the engine transition (rpm / voltage / ACL hint /
-    // movement / resume) wakes the loop exactly as an engine-off
-    // classification always did. This costs nothing on the reliability
-    // floor: with no evidence the model is `unknown`, not `asleep`.
-    // #4384 — a silent bus alone reads `asleep` on a MOVING car too (a
-    // mute ELM ages the voltage stamp out at road speed), and parking
-    // then is the #4195 class-3 failure: the one owner stops dialing on
-    // a car that is demonstrably running. Fresh motion (#4383 publishes
-    // it) vetoes the park; it never asserts the engine, only that this
-    // is not a car sleeping in a car park.
+    // #3859/#4384 — park only when the car is asleep AND motion has
+    // expired. Road-speed silence is broken connectivity, not ignition-off.
     if (_vehiclePower.asleep && !_vehiclePower.motionFresh) {
       BreadcrumbCollector.add(
         'OBD2 link drop',
