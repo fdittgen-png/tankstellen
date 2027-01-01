@@ -51,13 +51,16 @@ class _FakeTripRecording extends TripRecording {
 class _SlowReset extends Obd2Reconnect {
   final pending = Completer<bool>();
   int calls = 0;
+  void Function()? confirmChip;
   @override
   Obd2LinkState build() => Obd2LinkState.reconnecting;
   @override
   bool get carAsleep => false;
   @override
-  Future<bool> resetConnection({bool automatic = false}) {
+  Future<bool> resetConnection({bool automatic = false,
+      void Function()? onChipResetConfirmed}) {
     calls++;
+    confirmChip = onChipResetConfirmed;
     return pending.future;
   }
 }
@@ -184,6 +187,29 @@ void main() {
       expect(fake.resumeCalls, 0);
       owner.pending.complete(false);
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('#4680 a confirmed chip reset with no link reports the retry',
+        (tester) async {
+      final fake = _FakeTripRecording(const TripRecordingState(
+        phase: TripRecordingPhase.degradedGpsOnly,
+        recoveryExhausted: true,
+      ));
+      final owner = _SlowReset();
+      await pumpApp(tester, const _Host(), overrides: [
+        tripRecordingProvider.overrideWith(() => fake),
+        obd2ReconnectProvider.overrideWith(() => owner),
+      ]);
+      await tester.pump(_pastDebounce);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('gpsDegradedBannerReset')));
+      await tester.pump();
+      owner.confirmChip!();
+      owner.pending.complete(false);
+      await tester.pumpAndSettle();
+      expect(find.text('Adapter reset — reconnecting in the background'),
+          findsOneWidget);
+      expect(fake.stopCalls, 0);
     });
 
     testWidgets(

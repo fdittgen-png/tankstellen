@@ -3,15 +3,9 @@
 
 part of 'obd2_link_supervisor.dart';
 
-/// #3676 / #3035 — the supervisor's user-facing link ACTIONS (hard
-/// reset, engine-off park, wake), split out of
-/// `obd2_link_supervisor.dart` as a `part` extension to keep that file
-/// under the #1680 length ratchet. Same library, so the extension
-/// reaches the class's private state directly.
+/// #3676/#3035 — supervisor link actions (reset, park, wake).
 extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
-  /// Best-effort teardown of a dead or unwanted service — a throwing
-  /// disconnect must never derail the loop (research rules 8 + 9); the
-  /// fault is logged, not surfaced.
+  /// Best-effort teardown; a failed disconnect never derails the loop.
   Future<void> _release(Obd2Service? dead, String where) {
     final prior = _releaseInFlight;
     if (dead == null) return prior ?? Future<void>.value();
@@ -49,7 +43,8 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
 
   /// #3676/#4680 — bounded best-effort ATZ then a fresh user-intent dial.
   /// The obsolete attempt drains before a reset opens another socket.
-  Future<Obd2Service?> resetLink({bool automatic = false}) {
+  Future<Obd2Service?> resetLink({bool automatic = false,
+      VoidCallback? onChipResetConfirmed}) {
     // The banner's automatic reset must not cancel the supervisor's own
     // dial, close, scheduled retry, or user/engine park. Only a manual
     // request supersedes a pending attempt.
@@ -61,17 +56,22 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
     if (_resetInFlight != null && _resetIntent == _intent) return _resetInFlight!;
     final intent = ++_intent;
     _resetIntent = intent;
-    return _resetInFlight = _resetOnce(intent).whenComplete(() {
+    return _resetInFlight = _resetOnce(intent, onChipResetConfirmed).whenComplete(() {
       if (_resetIntent == intent) _resetInFlight = null;
     });
   }
 
-  Future<Obd2Service?> _resetOnce(int intent) async {
+  Future<Obd2Service?> _resetOnce(int intent, VoidCallback? confirmed) async {
     if (_disposed) return null;
     final live = _service;
     if (live != null) {
       try {
-        await live.sendCommand('ATZ').timeout(const Duration(seconds: 4));
+        final reply = await live.sendCommand('ATZ').timeout(const Duration(seconds: 4));
+        // A recognized boot banner proves reset, not just a prompt or NO DATA.
+        if (!_disposed && intent == _intent && RegExp(r'(?:^|[\r\n])\s*(?:ELM327|STN\d{4})\s+v\d',
+            caseSensitive: false).hasMatch(reply)) {
+          confirmed?.call();
+        }
         BreadcrumbCollector.add('obd2: adapter chip reset (ATZ) sent');
       } catch (e, st) {
         // Best-effort by contract — the recycle below is the real reset;

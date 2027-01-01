@@ -95,8 +95,10 @@ class Obd2Reconnect extends _$Obd2Reconnect {
   /// #3676 — user-initiated hard reset: ATZ on the dongle (best
   /// effort), full link recycle, fresh dial. Returns true when the
   /// redial produced a live service.
-  Future<bool> resetConnection({bool automatic = false}) async {
-    final svc = await supervisor.resetLink(automatic: automatic);
+  Future<bool> resetConnection({bool automatic = false,
+      void Function()? onChipResetConfirmed}) async {
+    final svc = await supervisor.resetLink(automatic: automatic,
+        onChipResetConfirmed: onChipResetConfirmed);
     return svc != null;
   }
 

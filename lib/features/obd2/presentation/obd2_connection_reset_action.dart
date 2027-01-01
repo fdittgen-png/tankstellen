@@ -44,8 +44,10 @@ Future<void> runObd2ConnectionReset(BuildContext context, WidgetRef ref,
   }
   // The supervisor continues the single-flight recycle if the visible
   // wait expires; never strand the reset button or claim ATZ succeeded.
+  var chipConfirmed = false;
   final linked = await guardAsync(
-    () => ref.read(obd2ReconnectProvider.notifier).resetConnection(automatic: automatic)
+    () => ref.read(obd2ReconnectProvider.notifier).resetConnection(
+        automatic: automatic, onChipResetConfirmed: () => chipConfirmed = true)
         .timeout(const Duration(seconds: 30), onTimeout: () => false),
     where: 'runObd2ConnectionReset failed',
     fallback: false,
@@ -60,7 +62,7 @@ Future<void> runObd2ConnectionReset(BuildContext context, WidgetRef ref,
         ? l.obd2ResetConnectionDone
         : switch (status) {
             Obd2LinkState.connecting || Obd2LinkState.reconnecting =>
-              l.obd2ReconnectInProgress,
+              chipConfirmed ? l.obd2ResetConnectionNoLink : l.obd2ReconnectInProgress,
             Obd2LinkState.engineOff => l.obd2StartEngineToReconnect,
             _ => l.obd2ErrorDisconnected,
           };

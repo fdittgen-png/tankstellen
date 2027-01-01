@@ -18,7 +18,8 @@ class _FakeReconnect extends Obd2Reconnect {
   @override
   bool get carAsleep => false;
   @override
-  Future<bool> resetConnection({bool automatic = false}) async {
+  Future<bool> resetConnection({bool automatic = false,
+      void Function()? onChipResetConfirmed}) async {
     requests.add(automatic);
     return false;
   }
