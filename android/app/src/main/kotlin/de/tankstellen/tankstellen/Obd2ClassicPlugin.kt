@@ -92,10 +92,10 @@ object Obd2ClassicPlugin {
      *  the Flutter main thread is never blocked. */
     private const val CONNECT_SETTLE_MS = 500L
 
-    private var socket: BluetoothSocket? = null
-    private var readerThread: Thread? = null
-    private val readerRunning = AtomicBoolean(false)
-    private var eventSink: EventChannel.EventSink? = null
+    @Volatile private var socket: BluetoothSocket? = null
+    private var pendingSocket: BluetoothSocket? = null
+    private var generation = 0L
+    @Volatile private var eventSink: EventChannel.EventSink? = null
 
     fun registerWith(flutterEngine: FlutterEngine, context: Context) {
         val method = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
@@ -126,6 +126,10 @@ object Obd2ClassicPlugin {
                     // on an old Dart side → the bounded default applies).
                     val budgetMs = call.argument<Number>("budgetMs")?.toLong()
                         ?: DEFAULT_CONNECT_BUDGET_MS
+                    // Invalidate prior dial/reader on the platform thread, in
+                    // request order (not in whichever worker starts first).
+                    val startedAt = SystemClock.elapsedRealtime()
+                    val intent = disconnect(notify = false)
                     thread(name = "obd2-classic-connect") {
                         // #2969 — return a Map{ok, strategy, error} so the Dart
                         // side surfaces WHICH RFCOMM strategy won (or that all
@@ -135,8 +139,15 @@ object Obd2ClassicPlugin {
                         // #3247 — the ladder runs here on the background
                         // thread; the Result itself is posted to the main
                         // looper (platform-channel thread requirement).
-                        val outcome = connect(context, address, uuid, budgetMs)
-                        postResult { result.success(outcome) }
+                        val outcome = try {
+                            connect(context, address, uuid, budgetMs, intent, startedAt)
+                        } catch (e: Exception) {
+                            connectResult(false, "platform", e.message)
+                        }
+                        postResult {
+                            result.success(if (isCurrent(intent)) outcome
+                                else connectResult(false, "superseded"))
+                        }
                     }
                 }
                 "write" -> {
@@ -199,13 +210,14 @@ object Obd2ClassicPlugin {
         address: String,
         uuid: String,
         budgetMs: Long,
+        intent: Long,
+        startedAt: Long,
     ): Map<String, Any?> {
         // #3421 — whole-ladder budget. Monotonic clock; started BEFORE the
         // teardown of any prior socket so everything this call does counts.
-        val startedAt = SystemClock.elapsedRealtime()
         fun budgetSpent(): Boolean =
-            SystemClock.elapsedRealtime() - startedAt >= budgetMs
-        disconnect() // ensure any prior socket is closed
+            !isCurrent(intent) || SystemClock.elapsedRealtime() - startedAt >= budgetMs
+        if (budgetSpent()) return connectResult(false, "superseded")
         val adapter = adapterOrNull(context)
             ?: return connectResult(false, "no-adapter", "Bluetooth adapter unavailable")
         @Suppress("MissingPermission")
@@ -243,7 +255,7 @@ object Obd2ClassicPlugin {
                 null
             }
             if (s != null) {
-                val r = tryConnectSocket(s, attempt, ::budgetSpent)
+                val r = tryConnectSocket(s, attempt, ::budgetSpent, intent)
                 if (r == null) return connectResult(true, "secure")
                 lastError = r
             }
@@ -271,7 +283,7 @@ object Obd2ClassicPlugin {
             null
         }
         if (insecure != null) {
-            val r = tryConnectSocket(insecure, MAX_RFCOMM_ATTEMPTS + 1, ::budgetSpent)
+            val r = tryConnectSocket(insecure, MAX_RFCOMM_ATTEMPTS + 1, ::budgetSpent, intent)
             if (r == null) return connectResult(true, "insecure")
             lastError = r
         }
@@ -283,7 +295,7 @@ object Obd2ClassicPlugin {
         }
         val reflected = reflectChannelOneSocket(device)
         if (reflected != null) {
-            val r = tryConnectSocket(reflected, MAX_RFCOMM_ATTEMPTS + 2, ::budgetSpent)
+            val r = tryConnectSocket(reflected, MAX_RFCOMM_ATTEMPTS + 2, ::budgetSpent, intent)
             if (r == null) return connectResult(true, "reflection")
             lastError = r
         }
@@ -323,8 +335,16 @@ object Obd2ClassicPlugin {
     private fun tryConnectSocket(
         s: BluetoothSocket,
         attempt: Int,
-        budgetSpent: () -> Boolean = { false },
+        budgetSpent: () -> Boolean,
+        intent: Long,
     ): String? {
+        synchronized(this) {
+            if (generation != intent || budgetSpent()) {
+                try { s.close() } catch (_: IOException) {}
+                return "superseded RFCOMM open"
+            }
+            pendingSocket = s
+        }
         // #3348 — bound the blocking connect() with a watchdog. `connect()` has
         // no timeout; closing the socket from another thread is the documented
         // way to abort it (it throws immediately). The watchdog only fires when
@@ -372,16 +392,26 @@ object Obd2ClassicPlugin {
                 try { s.close() } catch (_: IOException) {}
                 return "interrupted during post-connect settle"
             }
-            socket = s
-            startReader()
+            synchronized(this) {
+                if (generation != intent || budgetSpent() || pendingSocket !== s) {
+                    try { s.close() } catch (_: IOException) {}
+                    return "superseded RFCOMM open"
+                }
+                socket = s
+                pendingSocket = null
+                startReader(s)
+            }
             null
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             settled.set(true)
             watchdog.interrupt()
             Log.w(TAG, "connect: RFCOMM open failed (attempt $attempt)", e)
             try { s.close() } catch (_: IOException) {}
-            if (socket === s) socket = null
             e.message ?: "RFCOMM open failed (attempt $attempt)"
+        } finally {
+            synchronized(this) {
+                if (pendingSocket === s) pendingSocket = null
+            }
         }
     }
 
@@ -406,15 +436,13 @@ object Obd2ClassicPlugin {
         }
     }
 
-    private fun startReader() {
-        readerRunning.set(true)
-        readerThread = thread(name = "obd2-classic-read") {
-            val s = socket ?: return@thread
+    private fun startReader(s: BluetoothSocket) {
+        thread(name = "obd2-classic-read") {
             val buffer = ByteArray(256)
             var endedByEof = false
             try {
                 val input = s.inputStream
-                while (readerRunning.get()) {
+                while (socket === s) {
                     val n = input.read(buffer)
                     if (n < 0) {
                         // #3183 — a clean remote EOF is a DROP (the adapter
@@ -439,7 +467,7 @@ object Obd2ClassicPlugin {
                         continue
                     }
                     val slice = buffer.copyOfRange(0, n).toList()
-                    postToSink { sink -> sink.success(slice) }
+                    postToSink(s) { sink -> sink.success(slice) }
                 }
             } catch (e: IOException) {
                 Log.w(TAG, "reader: $e")
@@ -447,18 +475,18 @@ object Obd2ClassicPlugin {
                 // Dart (sink.success was the only sink call in this file), so
                 // ClassicElmChannel's onError never fired and a mid-session
                 // Classic drop was discovered only lazily on the next write.
-                // A DELIBERATE teardown (disconnect() flips readerRunning
-                // false, then closes the socket, which interrupts read() with
+                // A DELIBERATE teardown (disconnect() clears socket identity
+                // before closing it, which interrupts read() with
                 // an IOException) is NOT a drop — stay silent for it.
-                if (readerRunning.get()) {
-                    postToSink { sink ->
+                if (socket === s) {
+                    postToSink(s) { sink ->
                         sink.error("io", e.message ?: "read failed", null)
                     }
                 }
                 return@thread
             }
             if (endedByEof) {
-                postToSink { sink -> sink.endOfStream() }
+                postToSink(s) { sink -> sink.endOfStream() }
             }
         }
     }
@@ -466,10 +494,10 @@ object Obd2ClassicPlugin {
     /** #3183 — deliver one sink callback on the MAIN thread (EventChannel
      *  sinks must only be touched from the platform thread). No-op when no
      *  Dart listener is attached. */
-    private fun postToSink(block: (EventChannel.EventSink) -> Unit) {
+    private fun postToSink(s: BluetoothSocket, block: (EventChannel.EventSink) -> Unit) {
         val sink = eventSink ?: return
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            block(sink)
+            if (socket === s && eventSink === sink) block(sink)
         }
     }
 
@@ -488,7 +516,10 @@ object Obd2ClassicPlugin {
                 s.outputStream.write(bytes)
                 s.outputStream.flush()
                 // #3247 — result posted to the main looper (see postResult).
-                postResult { result.success(true) }
+                postResult {
+                    if (socket === s) result.success(true)
+                    else result.error("state", "superseded socket", null)
+                }
             } catch (e: IOException) {
                 Log.e(TAG, "write failed", e)
                 postResult { result.error("io", e.message ?: "write failed", null) }
@@ -496,20 +527,29 @@ object Obd2ClassicPlugin {
         }
     }
 
-    private fun disconnect() {
-        readerRunning.set(false)
-        val hadConnection = socket != null
-        try { socket?.close() } catch (_: IOException) {}
+    @Synchronized private fun isCurrent(intent: Long): Boolean =
+        generation == intent
+
+    @Synchronized private fun disconnect(notify: Boolean = true): Long {
+        val intent = ++generation
+        val old = socket
+        val pending = pendingSocket
+        val sink = eventSink
         socket = null
-        readerThread = null
-        // #3183 — end the Dart-side byte stream on a deliberate teardown too,
-        // in case a listener is still attached (the normal Dart close()
-        // cancels its subscription first, making this a no-op). Guarded so
-        // the pre-connect "ensure any prior socket is closed" call never
-        // signals when there was nothing to tear down.
-        if (hadConnection) {
-            postToSink { sink -> sink.endOfStream() }
+        pendingSocket = null
+        try { old?.close() } catch (_: IOException) {}
+        if (pending !== old) {
+            try { pending?.close() } catch (_: IOException) {}
         }
+        // Do not deliver a queued old stream completion to a new listener.
+        if (notify && old != null && sink != null) {
+            postResult {
+                if (isCurrent(intent) && socket == null && eventSink === sink) {
+                    sink.endOfStream()
+                }
+            }
+        }
+        return intent
     }
 
     private fun adapterOrNull(context: Context): BluetoothAdapter? {

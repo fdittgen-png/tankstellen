@@ -368,7 +368,8 @@ void main() {
     // #4315 — 1 517 → 1 368: the dead pull fuel-rate entry point, the
     // breadcrumb field only it read, and the ten precision / mixture read
     // primitives only it called left with the reader.
-    'lib/features/obd2/data/session/obd2_service.dart': 1368,
+    // #4680 — consolidate repeated close ownership and compress obsolete lifecycle commentary.
+    'lib/features/obd2/data/session/obd2_service.dart': 1358,
     // #4035 — 1 479 across 7 files → 1 365 across 6: the direct-channel
     // pointer became an owned slot carrying the #3244 close-by-identity
     // rule, and the connect-trace scope + the no-scan profile fallbacks
@@ -432,7 +433,8 @@ void main() {
     // #4384 — 604 → 610: the `asleep` park in `_dropTail` gained its
     // motion term (a mute bus on a moving car is a broken link, not a
     // parked car) plus the comment that says why.
-    'lib/features/obd2/data/session/obd2_link_supervisor.dart': 616, // #4675 lifecycle recovery guards
+    // #4680 — serialize close/dial and retire verbose historical commentary.
+    'lib/features/obd2/data/session/obd2_link_supervisor.dart': 616,
     'lib/features/obd2/presentation/widgets/obd2_adapter_picker.dart': 601,
     // #4068 — 586 → 581: both grace finalisers collapse their flag writes into `_host.finalise()`.
     // #4385 — 579 → 611: the owner's park / stand-down reaches the session

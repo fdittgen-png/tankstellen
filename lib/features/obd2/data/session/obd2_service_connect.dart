@@ -9,34 +9,11 @@ part of 'obd2_service.dart';
 /// #3760 decomposition — move-only, behaviour preserved): the adapter
 /// init handshake, the firmware/capability probe and the teardown.
 mixin _Obd2ServiceConnect on _Obd2ServiceInit {
-  /// Connect and initialize the ELM327 adapter.
-  ///
-  /// The init sequence + timing is sourced from [adapter] (#1330).
-  /// Default is [GenericElm327Adapter] — same byte-for-byte init
-  /// sequence and 100 ms delays the service has used since the
-  /// feature shipped. Phases 2/3 will hand in vLinker / SmartOBD
-  /// specialisations.
-  ///
-  /// After the init sequence, if a [SupportedPidsCache] was wired in
-  /// via the constructor (#811) this also:
-  ///   1. Reads the VIN from the car (Mode 09 PID 02). Falls back to
-  ///      the optional `vehicleFallbackKey` when no VIN comes back.
-  ///   2. Looks up the supported-PID set by that key. On cache hit,
-  ///      populates the in-memory set and skips the scan entirely —
-  ///      saves 8 × `01 XX` Bluetooth round-trips every session.
-  ///   3. On cache miss, runs [discoverSupportedPids] and persists
-  ///      the result under the chosen key for next time.
-  /// [wakePolicyOverride] (#2268 concern 2/3) lets the connection service
-  /// override the adapter's own [Elm327Adapter.wakePolicy] for THIS
-  /// connect based on the per-MAC observed-outcome cache: pass
-  /// [WakePolicy.noop] to suppress the bounded wake window for a MAC the
-  /// cache recorded as never-needing it. Null ⇒ use the adapter's policy
-  /// (a no-op for every generic adapter, so behaviour is unchanged).
-  ///
-  /// [logFailureAsError] (#2379) — `false` returns `false` silently (no
-  /// error trace) for callers that immediately recover (direct-by-MAC +
-  /// scan fallback, passive autoConnect); the final failure is logged by
-  /// the orchestrator + breadcrumbs. Default `true` for the final attempt.
+  Future<void>? _disconnectPending;
+  /// Initialize once with the adapter-specific sequence and timings (#1330).
+  /// A configured PID cache resolves by VIN/fallback key; cache misses scan.
+  /// [wakePolicyOverride] allows the observed per-MAC wake policy (#2268).
+  /// [logFailureAsError] is false for recoverable attempts (#2379).
   Future<bool> connect({
     Elm327Adapter adapter = const GenericElm327Adapter(),
     WakePolicy? wakePolicyOverride,
@@ -53,6 +30,14 @@ mixin _Obd2ServiceConnect on _Obd2ServiceInit {
     // the debug-gated comm-diagnostics collector is off.
     healthCounters.increment('ble.connect.attempts');
     try {
+      final priorClose = _disconnectPending;
+      if (priorClose != null) {
+        try {
+          await priorClose;
+        } finally {
+          _disconnectPending = null;
+        }
+      }
       _adapter = adapter;
       // #2268 concern 2 — a fresh connect resets the wake observation;
       // it only moves off [WakeObservation.notRun] if the bounded wake
@@ -296,7 +281,12 @@ mixin _Obd2ServiceConnect on _Obd2ServiceInit {
   }
 
   /// Close the transport connection. Safe to call multiple times.
-  Future<void> disconnect() async {
+  Future<void> disconnect() => _disconnectPending ??= _disconnectOnce();
+
+  // A supervisor drop and the former consumer can both release the same
+  // service. Share the complete ATPC + close operation, not two writes
+  // and two closes on a single native adapter socket.
+  Future<void> _disconnectOnce() async {
     // #3528 — stop the session FIRST: its keepalive must not race the
     // teardown, and a deliberate close is not a session death.
     _session.stop();

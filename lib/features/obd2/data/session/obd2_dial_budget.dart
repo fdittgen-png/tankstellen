@@ -21,9 +21,9 @@ const Duration kDefaultDialBudget = Duration(seconds: 90);
 /// `.timeout` cannot cancel the underlying dial (the connect stack has
 /// no cancellation handle), so on overrun the zombie future is drained:
 /// whatever service it eventually lands is released immediately via
-/// [disconnectQuietly] — the single-link invariant holds, and the next
-/// backoff-scheduled attempt finds the RFCOMM channel free once the
-/// zombie dies on its own internal bounds. The thrown [TimeoutException]
+/// [disconnectQuietly]. [onOverrun] transfers the drain future to the
+/// supervisor so its next dial waits for actual release, not just the
+/// logical deadline. The thrown [TimeoutException]
 /// reaches the supervisor's dial-fault path, where its stable runtime
 /// type feeds the #3603 same-signature stand-down escalation.
 ///
@@ -35,16 +35,19 @@ const Duration kDefaultDialBudget = Duration(seconds: 90);
 Future<Obd2Service?> dialWithBudget(
   Future<Obd2Service?> Function() dial, {
   Duration budget = kDefaultDialBudget,
+  void Function(Future<void> drain)? onOverrun,
 }) {
   final pending = dial();
   return pending.timeout(budget, onTimeout: () {
-    unawaited(pending.then<void>((late) async {
+    final drain = pending.then<void>((late) async {
       if (late != null) await late.disconnectQuietly();
     }).catchError((Object e, StackTrace st) {
       // The zombie's own eventual failure is normal reconnect weather —
       // it was already accounted for as this attempt's budget miss.
       debugPrint('dialWithBudget: budget-overrun dial died on its own: $e');
-    }));
+    });
+    onOverrun?.call(drain);
+    unawaited(drain);
     throw TimeoutException(
       'dial exceeded the ${budget.inSeconds}s whole-attempt budget (#3671)',
       budget,

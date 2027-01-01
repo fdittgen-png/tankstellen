@@ -104,12 +104,12 @@ void main() {
 
       // Tapping in an isolated harness (no OBD2 graph wired) must not
       // crash — the guard degrades to "no link" and the honest
-      // "reconnecting in the background" snackbar shows.
+      // reconnecting snackbar shows without falsely claiming a reset.
       await tester.tap(reset);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(
-        find.textContaining('reconnecting in the background'),
+        find.text('Reconnecting to your OBD2 adapter…'),
         findsOneWidget,
       );
     });

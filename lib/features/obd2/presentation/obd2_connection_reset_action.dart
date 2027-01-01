@@ -8,6 +8,7 @@ import '../../../core/error/guarded.dart';
 import '../../../core/widgets/snackbar_helper.dart';
 import '../../../l10n/app_localizations.dart';
 import '../providers/obd2_reconnect_provider.dart';
+import '../data/session/obd2_link_supervisor.dart';
 
 /// #3676/#3678 — the ONE user-facing "reset the OBD2 connection" run,
 /// shared by the vehicle screen's adapter card and the recording
@@ -21,9 +22,11 @@ import '../providers/obd2_reconnect_provider.dart';
 /// contract) so the feedback survives the caller's context dying
 /// mid-reset (e.g. the user navigates off the recording screen while
 /// the redial runs).
-Future<void> runObd2ConnectionReset(BuildContext context, WidgetRef ref) async {
+Future<void> runObd2ConnectionReset(BuildContext context, WidgetRef ref,
+    {bool automatic = false}) async {
   final l = AppLocalizations.of(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
+  final container = ProviderScope.containerOf(context, listen: false);
   // #3860 (Epic #3855) — retry-with-reset only while the engine runs.
   // With the car asleep a reset is a dial ladder against a sleeping
   // dongle: say what is actually needed instead of spinning.
@@ -33,16 +36,34 @@ Future<void> runObd2ConnectionReset(BuildContext context, WidgetRef ref) async {
     fallback: false,
   );
   if (asleep) {
-    messenger?.showSnackBar(
-        SnackBarHelper.infoSnackBar(l.obd2ResetConnectionEngineOff));
+    if (!automatic) {
+      messenger?.showSnackBar(
+          SnackBarHelper.infoSnackBar(l.obd2ResetConnectionEngineOff));
+    }
     return;
   }
+  // The supervisor continues the single-flight recycle if the visible
+  // wait expires; never strand the reset button or claim ATZ succeeded.
   final linked = await guardAsync(
-    () => ref.read(obd2ReconnectProvider.notifier).resetConnection(),
+    () => ref.read(obd2ReconnectProvider.notifier).resetConnection(automatic: automatic)
+        .timeout(const Duration(seconds: 30), onTimeout: () => false),
     where: 'runObd2ConnectionReset failed',
     fallback: false,
   );
-  messenger?.showSnackBar(SnackBarHelper.infoSnackBar(
-    linked ? l.obd2ResetConnectionDone : l.obd2ResetConnectionNoLink,
-  ));
+  if (!automatic) {
+    final status = guard(
+      () => container.read(obd2ReconnectProvider),
+      where: 'runObd2ConnectionReset state read failed',
+      fallback: Obd2LinkState.idle,
+    );
+    final message = linked
+        ? l.obd2ResetConnectionDone
+        : switch (status) {
+            Obd2LinkState.connecting || Obd2LinkState.reconnecting =>
+              l.obd2ReconnectInProgress,
+            Obd2LinkState.engineOff => l.obd2StartEngineToReconnect,
+            _ => l.obd2ErrorDisconnected,
+          };
+    messenger?.showSnackBar(SnackBarHelper.infoSnackBar(message));
+  }
 }

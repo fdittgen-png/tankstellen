@@ -65,6 +65,29 @@ void main() {
 
   tearDown(() => drops.close());
 
+  test('#4680 automated connect during a retry wait cannot bypass backoff',
+      () {
+    fakeAsync((async) {
+      dialer.enqueue(null);
+      final sup = build();
+      sup.notifyDrop('initial failure');
+      async.flushMicrotasks();
+      expect(dialer.calls, 1);
+      var overrideCalls = 0;
+      unawaited(sup.connectWith(() async {
+        overrideCalls++;
+        return _liveService();
+      }, automated: true));
+      async.flushMicrotasks();
+      expect(overrideCalls, 0);
+      expect(dialer.calls, 1);
+      async.elapse(const Duration(milliseconds: 600));
+      expect(dialer.calls, 2);
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
   test('drop → immediate dial → ready on success', () {
     fakeAsync((async) {
       dialer.enqueue(_liveService());

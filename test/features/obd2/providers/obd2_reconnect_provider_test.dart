@@ -8,6 +8,8 @@
 // reconnect authority now and it has no dead ends, so these tests lock
 // the new contract instead.
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tankstellen/features/obd2/data/transport/obd2_link_drop_signal.dart';
@@ -186,6 +188,34 @@ void main() {
           reason: 'the last-good pin remains the fallback');
     });
 
+    test('#4680 old default dial cannot fall back after disconnect + connect',
+        () async {
+      final connection = _GatedConnection();
+      final container = buildContainer(
+        connection: connection,
+        pinned: const LastGoodAdapter(
+            mac: 'D4:OLD', transportKind: 'classic', name: 'vLinker FS'),
+        vehicle: const VehicleProfile(
+          id: 'veh-2',
+          name: 'Second car',
+          obd2AdapterMac: 'DC:NEW',
+          obd2AdapterName: 'vLinker BM-Android',
+        ),
+      );
+      final sup = container.read(obd2ReconnectProvider.notifier).supervisor;
+      final first = sup.connect();
+      await pumpEventQueue();
+      expect(connection.calls, ['transport-aware:DC:NEW']);
+      await sup.disconnect();
+      final second = sup.connect();
+      connection.first.complete(null);
+      await first;
+      await second;
+      expect(connection.calls.take(2),
+          ['transport-aware:DC:NEW', 'transport-aware:DC:NEW'],
+          reason: 'obsolete rung cannot dial the old pin before new intent');
+    });
+
     test(
         'when the vehicle adapter and the pin AGREE, no extra dial is '
         'added — the pinned fast path runs first as before', () async {
@@ -205,6 +235,7 @@ void main() {
       await sup.connect();
 
       expect(connection.calls.first, 'classic-direct:D4:SAME');
+      expect(connection.classicNames.first, 'vLinker FS');
       expect(
         connection.calls.where((c) => c.startsWith('transport-aware:')),
         isEmpty,
@@ -227,8 +258,9 @@ void main() {
       'ATDPN': 'A0>',
     };
 
-    Future<Obd2Service> silentBusService() async {
-      final svc = Obd2Service(FakeObd2Transport(Map.of(silentResponses)));
+    Future<Obd2Service> silentBusService({void Function()? onDisconnect}) async {
+      final svc = Obd2Service(_MotionOnCloseTransport(
+          Map.of(silentResponses), onDisconnect));
       await svc.connect();
       await svc.discoverSupportedPids();
       expect(svc.busProbe, Obd2BusProbeResult.probedSilent,
@@ -268,6 +300,34 @@ void main() {
       expect(svc.isConnected, isTrue);
     });
 
+    test('#4680 silent bus with motion but no engine evidence must not park',
+        () async {
+      final svc = await silentBusService();
+      final container = buildContainer(_FakeConnectionWithService(svc));
+      final owner = container.read(obd2ReconnectProvider.notifier);
+      Obd2EngineEvidence.instance.reset();
+      Obd2VehiclePower.instance.noteMotion();
+      expect(await owner.supervisor.connect(), same(svc));
+      expect(owner.supervisor.state.value, Obd2LinkState.ready);
+      expect(owner.carAsleep, isFalse);
+      expect(Obd2VehiclePower.instance.engineRunning, isFalse,
+          reason: 'motion is not proof of running engine');
+    });
+
+    test('#4680 motion during silent-link close cancels engine-off park',
+        () async {
+      final svc = await silentBusService(
+          onDisconnect: Obd2VehiclePower.instance.noteMotion);
+      final container = buildContainer(_FakeConnectionWithService(svc));
+      final owner = container.read(obd2ReconnectProvider.notifier);
+      Obd2EngineEvidence.instance.reset();
+      Obd2VehiclePower.instance.reset();
+      expect(await owner.supervisor.connect(), isNull);
+      expect(Obd2VehiclePower.instance.motionFresh, isTrue);
+      expect(owner.supervisor.state.value, Obd2LinkState.reconnecting);
+      expect(owner.carAsleep, isFalse);
+    });
+
     test('probedSilent WITHOUT evidence still parks (battery protection '
         'for a genuinely parked car — unchanged)', () async {
       final svc = await silentBusService();
@@ -284,6 +344,16 @@ void main() {
   });
 }
 
+class _MotionOnCloseTransport extends FakeObd2Transport {
+  _MotionOnCloseTransport(super.responses, this.onDisconnect);
+  final void Function()? onDisconnect;
+  @override
+  Future<void> disconnect() async {
+    onDisconnect?.call();
+    await super.disconnect();
+  }
+}
+
 /// Dial fake whose every path returns one prepared service.
 class _FakeConnectionWithService implements Obd2ConnectionService {
   _FakeConnectionWithService(this._service);
@@ -295,12 +365,12 @@ class _FakeConnectionWithService implements Obd2ConnectionService {
     String? adapterName,
     bool fallbackToScan = true,
   }) async =>
-      _service;
+      _service.isConnected ? _service : null;
 
   @override
   Future<Obd2Service?> connectByMacClassicDirect(String mac,
           {String? adapterName}) async =>
-      _service;
+      _service.isConnected ? _service : null;
 
   @override
   Future<Obd2Service?> connectByMacDirect(
@@ -309,7 +379,7 @@ class _FakeConnectionWithService implements Obd2ConnectionService {
     bool fallbackToScan = true,
     String? adapterName,
   }) async =>
-      _service;
+      _service.isConnected ? _service : null;
 
   @override
   Future<Obd2Service?> connectByMac(
@@ -317,10 +387,10 @@ class _FakeConnectionWithService implements Obd2ConnectionService {
     Duration timeout = const Duration(seconds: 5),
     String? adapterName,
   }) async =>
-      _service;
+      _service.isConnected ? _service : null;
 
   @override
-  Future<Obd2Service?> connectBest() async => _service;
+  Future<Obd2Service?> connectBest() async => _service.isConnected ? _service : null;
 
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -330,6 +400,7 @@ class _FakeConnectionWithService implements Obd2ConnectionService {
 /// #3553 ordering is observable without a live link.
 class _FakeConnection implements Obd2ConnectionService {
   final List<String> calls = [];
+  final List<String?> classicNames = [];
 
   @override
   Future<Obd2Service?> connectByMacTransportAware(
@@ -345,6 +416,7 @@ class _FakeConnection implements Obd2ConnectionService {
   Future<Obd2Service?> connectByMacClassicDirect(String mac,
       {String? adapterName}) async {
     calls.add('classic-direct:$mac');
+    classicNames.add(adapterName);
     return null;
   }
 
@@ -377,6 +449,16 @@ class _FakeConnection implements Obd2ConnectionService {
 
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _GatedConnection extends _FakeConnection {
+  final first = Completer<Obd2Service?>();
+  @override
+  Future<Obd2Service?> connectByMacTransportAware(String mac,
+      {String? adapterName, bool fallbackToScan = true}) {
+    calls.add('transport-aware:$mac');
+    return calls.length == 1 ? first.future : Future<Obd2Service?>.value();
+  }
 }
 
 /// Pin store returning a fixed recall; writes are ignored.

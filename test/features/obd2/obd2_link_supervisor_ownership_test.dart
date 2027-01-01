@@ -22,6 +22,17 @@ import 'package:tankstellen/features/obd2/data/session/obd2_link_supervisor.dart
 import 'package:tankstellen/features/obd2/data/session/obd2_service.dart';
 import 'package:tankstellen/features/obd2/data/transport/obd2_transport.dart';
 
+class _HeldCloseTransport extends FakeObd2Transport {
+  final closeGate = Completer<void>();
+  int closes = 0;
+  @override
+  Future<void> disconnect() async {
+    closes++;
+    await closeGate.future;
+    await super.disconnect();
+  }
+}
+
 void main() {
   late StreamController<Obd2LinkDropEvent> drops;
 
@@ -73,6 +84,43 @@ void main() {
           reason: 'the ladder redialed to a fresh service');
       expect(dialCount, 2);
 
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 drop, duplicate notification and manual caller during close '
+      'cannot dial until the old socket is released', () {
+    fakeAsync((async) {
+      final oldTransport = _HeldCloseTransport();
+      unawaited(oldTransport.connect());
+      final old = Obd2Service(oldTransport);
+      late Obd2Service fresh;
+      unawaited(connectedService().then((s) => fresh = s));
+      async.flushMicrotasks();
+      var calls = 0;
+      final sup = build(() async => ++calls == 1 ? old : fresh);
+      unawaited(sup.connect());
+      async.flushMicrotasks();
+
+      expect(sup.reportServiceDead(old, reason: 'failed PID'), isTrue);
+      sup.notifyDrop('late socket notification');
+      Obd2Service? got;
+      unawaited(sup.connect().then((s) => got = s));
+      async.flushMicrotasks();
+      expect(calls, 1);
+      expect(oldTransport.closes, 1);
+      expect(oldTransport.isConnected, isTrue);
+      expect(sup.service, isNull);
+
+      oldTransport.closeGate.complete();
+      async.flushMicrotasks();
+      expect(oldTransport.isConnected, isFalse);
+      expect(calls, 2);
+      expect(got, same(fresh));
+      expect(sup.service, same(fresh));
+      async.elapse(const Duration(minutes: 1));
+      expect(calls, 2, reason: 'stale close tail must not recycle a fresh link');
       unawaited(sup.dispose());
       async.flushMicrotasks();
     });

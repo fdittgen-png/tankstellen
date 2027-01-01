@@ -28,30 +28,11 @@ part 'obd2_link_supervisor_actions.dart';
 /// a failed attempt.
 typedef Obd2LinkDialer = Future<Obd2Service?> Function();
 
-/// THE one reconnect owner (#3529, Epic #3527).
-///
-/// Consensus rule 2 of the #3527 research (AndrOBD's upward-only
-/// `connectionLost()`, WheelLog's service-owned reconnect): transports
-/// and sessions report drops UP; exactly one component — this one —
-/// decides whether and when to dial. It replaces the forked authorities
-/// that raced each other over the adapter's single RFCOMM channel since
-/// #3020 (Obd2ReconnectController, AdapterReconnectScanner /
-/// ReconnectConnector, the arbiter's drop routing, the wedge/flap
-/// latches — deletion tracked by #3533).
-///
-/// Invariants:
-///  * **Single flight** — at most one dial attempt exists at any time,
-///    whatever mixture of drops, user taps, and backoff ticks fires.
-///  * **One intent flag** — [userRequestedDisconnect] is the only thing
-///    that distinguishes "the user closed the link" from "the link
-///    died"; it is set/cleared in exactly two methods and checked at
-///    exactly one gate ([_mayAutoDial]).
-///  * **No dead ends** — the backoff loop (0.5 → 1 → 2 → 4 → 8 → …,
-///    capped at [maxBackoff], with jitter) never self-terminates. The
-///    only parked states are the two the USER or the ENGINE put it in.
-///  * **Recycle, don't resume** — every attempt dials a fresh service
-///    through [Obd2LinkDialer]; the dead one is torn down best-effort
-///    first (research rules 8 + 9).
+/// The one reconnect owner (#3529, Epic #3527).
+/// Transports report drops upward; the supervisor alone decides when to dial.
+/// Invariants: one dial and close at a time; user disconnect is explicit
+/// intent; bounded backoff never terminates until parked by user/engine;
+/// every recovery releases the old service before dialing a fresh one.
 class Obd2LinkSupervisor {
   Obd2LinkSupervisor({
     required this._dial,
@@ -96,8 +77,10 @@ class Obd2LinkSupervisor {
   Obd2Service? _service;
   Future<Obd2Service?>? _attemptInFlight;
   Future<Obd2Service?>? _resetInFlight;
-  // #4343 — bumped only by [disconnect]; older work never adopts or dials.
-  int _intent = 0, _attemptInFlightIntent = 0;
+  Future<void>? _releaseInFlight;
+  Future<void>? _dialDrain;
+  // #4343/#4680 — disconnect/reset invalidate earlier dial intent.
+  int _intent = 0, _attemptInFlightIntent = 0, _resetIntent = -1;
   Timer? _backoffTimer;
   bool _userRequestedDisconnect = false;
   bool _disposed = false;
@@ -131,17 +114,12 @@ class Obd2LinkSupervisor {
   /// calm long-wait cadence (#2767's "passive waiting" banner copy).
   bool get backoffAtCap => _backoff.atCap;
 
-  /// #3603 — true while the loop holds the storm cadence (telemetry /
-  /// banner copy).
-  /// #3756 — the EFFECTIVE stand-down: the #3603 streaks hold the storm
-  /// cadence only while there is no fresh engine evidence — a link that
-  /// drops mid-drive keeps the fast ladder; the 5–15 min holds belong
-  /// to the parked-car shape. EXCEPTION: a pairing-required streak
-  /// always stands down (user action needed; fast-laddering would spam
-  /// the OS pairing dialog mid-drive).
+  /// #3603/#3756/#4680 — storm cadence only without fresh engine or
+  /// motion evidence. A pairing-required streak always stands down.
   bool get inStandDown =>
       _standDown.active &&
-      (_standDown.userActionRequired || !_engineEvidence.isFresh());
+      (_standDown.userActionRequired ||
+          (!_engineEvidence.isFresh() && !_vehiclePower.motionFresh));
 
   /// User/policy-initiated connect. Clears the disconnect intent, exits
   /// any parked state, and dials now. Joins the in-flight attempt if
@@ -156,19 +134,9 @@ class Obd2LinkSupervisor {
     return _attempt(userInitiated: true);
   }
 
-  /// Interactive connect with a ONE-SHOT dial policy override — the
-  /// adapter picker / VIN reader / self-test dial a *specific* device
-  /// rather than the supervisor's default pinned+rescan policy, but the
-  /// attempt still runs through the same single-flight machinery
-  /// (research rule 2: there is no second dial path). On success the
-  /// dialed service becomes the supervised link; the backoff loop keeps
-  /// using the DEFAULT dialer afterwards.
-  /// #3642 — [automated] marks a machine-initiated arm (auto-record's
-  /// proximity/resume dials). Automation is NOT user intent: it respects
-  /// the user's park, never resets the #3603 stand-down, and during an
-  /// active stand-down returns null without dialing (the supervisor's
-  /// own timer keeps the cadence) — the 2026-07-29 field export's 36 ms
-  /// automated redials against a parked car ended in an OS CPU kill.
+  /// One-shot dial override (picker/VIN/self-test) shares the single owner.
+  /// Automated arms respect user park, scheduled retries and stand-down
+  /// (#3642); they cannot reset the user's intent or start a competing dial.
   Future<Obd2Service?> connectWith(Obd2LinkDialer dialer,
       {bool automated = false}) {
     if (_disposed) return Future<Obd2Service?>.value();
@@ -181,6 +149,14 @@ class Obd2LinkSupervisor {
         }
         return Future<Obd2Service?>.value();
       }
+      // Automated callers must not cancel an already scheduled retry
+      // or chain another dial immediately after a shared miss.
+      if (_attemptInFlight != null) {
+        return _attemptInFlightIntent == _intent
+            ? _attemptInFlight!
+            : Future<Obd2Service?>.value();
+      }
+      if (_backoffTimer != null) return Future<Obd2Service?>.value();
       return _attempt(userInitiated: false, dialer: dialer);
     }
     _userRequestedDisconnect = false;
@@ -208,30 +184,29 @@ class Obd2LinkSupervisor {
   bool get _mayAutoDial =>
       !_userRequestedDisconnect && _state.value != Obd2LinkState.engineOff;
 
-  /// The single dial path. Every connect — user tap, drop reaction,
-  /// backoff tick — funnels here; `_attemptInFlight` makes it single
-  /// flight (a second caller joins the same future).
-  ///
-  /// #3553 — a caller carrying a [dialer] OVERRIDE must never have its
-  /// dial policy silently swallowed by whatever attempt is already in
-  /// flight: field evidence showed auto-record's dial for the ACTIVE
-  /// vehicle's adapter joining the backoff loop's dial to the PREVIOUS
-  /// (last-good) adapter, returning the wrong target's failure — and the
-  /// requested device never being dialed at all. The override now joins
-  /// for the result first (a live link satisfies everyone — one link
-  /// only), and chains its own attempt strictly AFTER a missed in-flight
-  /// completes. Still never two concurrent dials.
-  /// #4343 — nobody joins a user-cancelled attempt: callers queue after
-  /// it, and one whose own intent is cancelled meanwhile never dials.
+  /// Single flight. Interactive overrides join a live result or queue
+  /// behind a missed attempt (#3553). Automated callers keep backoff.
+  /// #4343/#4680 — a cancelled intent never adopts or supplies a result to
+  /// a newer caller; the old work drains before the next attempt.
   Future<Obd2Service?> _attempt(
       {required bool userInitiated, Obd2LinkDialer? dialer}) {
     final inFlight = _attemptInFlight;
     final intent = _intent;
     if (inFlight != null) {
-      if (dialer == null && _attemptInFlightIntent == intent) return inFlight;
-      return inFlight.then((svc) => _disposed || intent != _intent
-          ? null
-          : svc ?? _attempt(userInitiated: userInitiated, dialer: dialer));
+      final sameIntent = _attemptInFlightIntent == intent;
+      if (dialer == null && sameIntent) return inFlight;
+      Future<Obd2Service?> next() => _disposed || intent != _intent
+          ? Future<Obd2Service?>.value()
+          : _attempt(userInitiated: userInitiated, dialer: dialer);
+      return inFlight.then<Obd2Service?>(
+        (svc) => _disposed || intent != _intent
+            ? null
+            : sameIntent && svc != null ? svc : next(),
+        onError: (Object error, StackTrace stack) {
+          if (!sameIntent) return next();
+          Error.throwWithStackTrace(error, stack);
+        },
+      );
     }
     final future = _attemptOnce(userInitiated: userInitiated, dialer: dialer);
     _attemptInFlight = future;
@@ -251,7 +226,11 @@ class Obd2LinkSupervisor {
     final dead = _service;
     _service = null;
     await _release(dead, 'recycle');
-    if (intent != _intent) return null;
+    await _dialDrain;
+    if (_disposed || intent != _intent ||
+        (!userInitiated && !_mayAutoDial)) {
+      return null;
+    }
     _setState(
         userInitiated ? Obd2LinkState.connecting : Obd2LinkState.reconnecting);
     Obd2Service? fresh;
@@ -308,18 +287,6 @@ class Obd2LinkSupervisor {
       Error.throwWithStackTrace(failure, StackTrace.current);
     }
     return null;
-  }
-
-  /// Best-effort teardown of a dead or unwanted service — a throwing
-  /// disconnect must never derail the loop (research rules 8 + 9); the
-  /// fault is logged, not surfaced.
-  Future<void> _release(Obd2Service? dead, String where) async {
-    if (dead == null) return;
-    try {
-      await dead.disconnect();
-    } catch (e, st) {
-      log.error(e, st, layer: ErrorLayer.other, context: {'where': 'Obd2LinkSupervisor.$where'});
-    }
   }
 
   void _armBackoffTimer() {

@@ -147,7 +147,7 @@ final class Obd2ReconnectProvider
   }
 }
 
-String _$obd2ReconnectHash() => r'3bca2950c967782cd2bd5d211cba1c983d2166d8';
+String _$obd2ReconnectHash() => r'846661a6faee9ab2fb0be54306941c2b2db4f1a3';
 
 /// App-wide owner of THE [Obd2LinkSupervisor] (#3529, Epic #3527).
 ///

@@ -65,6 +65,24 @@ void main() {
       expect(transport.transcript, ['ATPC', '<disconnect>']);
     });
 
+    test('#4680 repeated consumers release the same service only once',
+        () {
+      fakeAsync((async) {
+        final transport = _TranscriptTransport(hangOnAtpc: true);
+        final svc = Obd2Service(transport);
+        unawaited(transport.connect());
+        async.flushMicrotasks();
+        final first = svc.disconnect();
+        final second = svc.disconnect();
+        expect(second, same(first));
+        async.elapse(kAtpcTeardownTimeout);
+        async.flushMicrotasks();
+        unawaited(svc.disconnect());
+        async.flushMicrotasks();
+        expect(transport.transcript, ['ATPC', '<disconnect>']);
+      });
+    });
+
     test('a drop-triggered teardown (link already dead) sends NO ATPC',
         () async {
       final transport = _TranscriptTransport();

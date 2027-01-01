@@ -72,6 +72,8 @@ class Obd2SpeedStream {
   Timer? _timer;
   int _consecutiveFailures = 0;
   bool _streamRequested = false;
+  bool _readInFlight = false;
+  bool _stopped = false;
 
   Obd2SpeedStream(
     this._service, {
@@ -103,11 +105,12 @@ class Obd2SpeedStream {
     // sample within `pollPeriod` of subscribe rather than after.
     // `Timer.periodic` only fires AFTER its first interval, so we
     // bridge with an explicit kick.
-    unawaited(_tick());
     _timer = Timer.periodic(pollPeriod, (_) => _tick());
+    unawaited(_tick());
   }
 
   Future<void> _stop() async {
+    _stopped = true;
     _timer?.cancel();
     _timer = null;
     if (!_controller.isClosed) {
@@ -116,13 +119,9 @@ class Obd2SpeedStream {
   }
 
   Future<void> _tick() async {
-    // #3569 — rule 10: staleness watchdog ABOVE the socket. A dead
-    // transport emits neither samples nor errors (readSpeedKmh swallows
-    // to null, indistinguishable from an alive NO DATA), so without this
-    // check the movement watch stayed silently armed on a corpse and the
-    // coordinator's foreground-arm skip-guard never dialed again (field
-    // log 2026-07-13). One error + close gives consumers a death signal.
+    if (_stopped) return;
     if (!_service.isConnected) {
+      _stopped = true;
       _timer?.cancel();
       _timer = null;
       if (!_controller.isClosed) {
@@ -133,6 +132,18 @@ class Obd2SpeedStream {
       }
       return;
     }
+    // A slow ECU must not queue a fresh PID every timer tick. The
+    // single ELM command lane otherwise drains stale reads on drop.
+    if (_readInFlight) return;
+    _readInFlight = true;
+    try {
+      await _readOnce();
+    } finally {
+      _readInFlight = false;
+    }
+  }
+
+  Future<void> _readOnce() async {
     int? kmh;
     try {
       kmh = await _service.readSpeedKmh();
@@ -141,6 +152,7 @@ class Obd2SpeedStream {
       // returns null on the readSpeedKmh path — but a future change
       // could surface a throw. Treat as a failed read so the
       // counter advances and we trace once at threshold.
+      if (_stopped) return;
       _consecutiveFailures++;
       AutoRecordTraceLog.add(
         AutoRecordEventKind.error,
@@ -150,6 +162,7 @@ class Obd2SpeedStream {
       _maybeLogFailureThreshold();
       return;
     }
+    if (_stopped || !_service.isConnected) return;
     if (kmh == null) {
       _consecutiveFailures++;
       _maybeLogFailureThreshold();

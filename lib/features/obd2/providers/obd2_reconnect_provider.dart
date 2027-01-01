@@ -95,8 +95,8 @@ class Obd2Reconnect extends _$Obd2Reconnect {
   /// #3676 — user-initiated hard reset: ATZ on the dongle (best
   /// effort), full link recycle, fresh dial. Returns true when the
   /// redial produced a live service.
-  Future<bool> resetConnection() async {
-    final svc = await supervisor.resetLink();
+  Future<bool> resetConnection({bool automatic = false}) async {
+    final svc = await supervisor.resetLink(automatic: automatic);
     return svc != null;
   }
 
@@ -151,27 +151,21 @@ class Obd2Reconnect extends _$Obd2Reconnect {
     }
   }
 
-  /// The supervisor's DEFAULT dial policy: auto-pinned adapter first
-  /// via a transport-correct DIRECT connect (no scan, #3016), then a
-  /// re-scan fallback (#1188 — a changed/duplicate adapter still
-  /// recovers; no pin ⇒ highest-RSSI known adapter).
-  ///
-  /// Engine-off classification (#3035): a non-null service whose `0100`
-  /// probe came back [Obd2BusProbeResult.probedSilent] means the
-  /// adapter is fine and the CAR is off — park the supervisor instead
-  /// of feeding the backoff loop (reconnect→engine-off→teardown cycles
-  /// burn the battery of a parked car).
-  ///
-  /// Shell safety: the app shell watches this provider, so failed
-  /// dependency reads (not-yet-bootstrapped graph / widget-test scope)
-  /// must degrade to a no-op dial, never crash the shell.
-  Future<Obd2Service?> _dialDefault() =>
-      // #3671 — the automatic reconnect dial runs under a whole-attempt
-      // budget; see [dialWithBudget] for the field pathology (a single
-      // liveReconnect attempt grinding 21 minutes in the background).
-      dialWithBudget(_dialDefaultBody);
+  /// Active/pinned adapter first, transport-aware, then visible-only scan.
+  /// A budget timeout must drain before any new socket work (#3671/#4680).
+  Future<Obd2Service?> _dialDefault() {
+    var expired = false;
+    final owner = _supervisor;
+    final isCurrent = owner?.captureDialIntent();
+    return dialWithBudget(
+        () => _dialDefaultBody(() => expired || isCurrent?.call() == false),
+        onOverrun: (drain) {
+      expired = true;
+      owner?.holdDialDrain(drain);
+    });
+  }
 
-  Future<Obd2Service?> _dialDefaultBody() async {
+  Future<Obd2Service?> _dialDefaultBody(bool Function() cancelled) async {
     final Obd2ConnectionService connection;
     final LastGoodAdapterStore pinStore;
     try {
@@ -202,25 +196,33 @@ class Obd2Reconnect extends _$Obd2Reconnect {
         ),
         transportDecisionReason: 'reconnect-active-vehicle',
       );
-      final classified = await _classify(byVehicle);
-      if (classified != null || _supervisor?.userRequestedDisconnect == true) {
+      final classified = await _classify(byVehicle, cancelled);
+      if (cancelled() || classified != null || _supervisor?.userRequestedDisconnect == true ||
+          _supervisor?.state.value == Obd2LinkState.engineOff) {
         return classified;
       }
     }
 
     // Pinned fast path — transport-correct direct connect.
     if (pinned != null) {
+      // Preserve the actual adapter profile on a direct reconnect, not
+      // the generic fallback (Classic init quirks are name-dependent).
+      final vehicleName = vehicleMac == pinned.mac ? _activeVehicleAdapterName() : null;
+      final adapterName = vehicleName != null && vehicleName.trim().isNotEmpty
+          ? vehicleName
+          : pinned.name.trim().isNotEmpty ? pinned.name : null;
       final direct = await Obd2ConnectTraceLog.runWithOrigin(
         Obd2ConnectOrigin.liveReconnect,
         () => pinned.isClassic
-            ? connection.connectByMacClassicDirect(pinned.mac)
-            : connection.connectByMacDirect(pinned.mac, fallbackToScan: false),
+            ? connection.connectByMacClassicDirect(pinned.mac, adapterName: adapterName)
+            : connection.connectByMacDirect(pinned.mac, fallbackToScan: false, adapterName: adapterName),
         transportDecisionReason: pinned.isClassic
             ? 'reconnect-pinned-classic'
             : 'reconnect-pinned-ble',
       );
-      final classified = await _classify(direct);
-      if (classified != null || _supervisor?.userRequestedDisconnect == true) {
+      final classified = await _classify(direct, cancelled);
+      if (cancelled() || classified != null || _supervisor?.userRequestedDisconnect == true ||
+          _supervisor?.state.value == Obd2LinkState.engineOff) {
         return classified;
       }
     }
@@ -244,7 +246,7 @@ class Obd2Reconnect extends _$Obd2Reconnect {
           : connection.connectBest(),
       transportDecisionReason: 'reconnect-rescan',
     );
-    return _classify(rescanned);
+    return _classify(rescanned, cancelled);
   }
 
   /// #3671 — the app lifecycle, or null when the widgets binding is not
@@ -298,8 +300,8 @@ class Obd2Reconnect extends _$Obd2Reconnect {
   /// recovery gets its chance, and a mid-drive park is the one
   /// catastrophic outcome. A parked car produces no evidence and keeps
   /// the zero-cost park exactly as before.
-  Future<Obd2Service?> _classify(Obd2Service? svc) async {
-    if (svc == null) return null;
+  Future<Obd2Service?> _classify(Obd2Service? svc, bool Function() cancelled) async {
+    if (svc == null || cancelled()) return svc;
     // #3860 (Epic #3855) — the probe verdict is a power-state MEASUREMENT;
     // stamp it so the fused model (rpm / voltage / bus / hint) decides,
     // and read the adapter's voltage on the fresh link: the one engine
@@ -309,6 +311,7 @@ class Obd2Reconnect extends _$Obd2Reconnect {
     if (svc.busProbe != Obd2BusProbeResult.probedSilent) return svc;
     power.noteBusSilent();
     await svc.readBatteryVoltageV();
+    if (cancelled()) return svc;
     // Retry-with-reset ONLY while the engine runs (the user's rule):
     // alternator voltage or a recent rpm parse says a drive is in
     // progress → pay one bounded protocol recovery and KEEP the link.
@@ -327,21 +330,34 @@ class Obd2Reconnect extends _$Obd2Reconnect {
       );
       return svc;
     }
+    // A dead link cannot provide fresh engine evidence. Motion is not
+    // proof that the engine runs (e.g. towing), but it rules out parking
+    // this reconnect loop. Keep the initialized transport; recording's
+    // existing data-validation path decides whether ECU samples resumed.
+    if (power.motionFresh) {
+      BreadcrumbCollector.add('OBD2 reconnect: silent bus while moving — '
+          'retaining link without engine assertion');
+      return svc;
+    }
     // Adapter back, ECU silent, no evidence of a running engine — a
     // parked car. Release the link (the adapter sleeps on its own) and
     // park the loop.
     BreadcrumbCollector.add(
       'OBD2 reconnect: silent bus, engine off (${power.detail}) — parking',
     );
-    unawaited(svc.disconnectQuietly());
-    _supervisor?.noteEngineOff();
+    await svc.disconnectQuietly();
+    if (!cancelled() && !power.motionFresh && !power.engineRunning &&
+        !Obd2EngineEvidence.instance.isFresh()) {
+      _supervisor?.noteEngineOff();
+    }
     return null;
   }
 
   /// #3860 — true while the fused power model says the car is asleep:
   /// the reset action refuses to dial and says so, instead of running a
   /// ladder against a sleeping dongle.
-  bool get carAsleep => Obd2VehiclePower.instance.asleep;
+  bool get carAsleep => Obd2VehiclePower.instance.asleep &&
+      !Obd2VehiclePower.instance.motionFresh;
 
   void _logSeam(String where, Object e, StackTrace st) {
     log.error(e, st, layer: ErrorLayer.providers, context: {

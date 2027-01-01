@@ -199,6 +199,7 @@ class GpsOnlyRecordingPipeline implements RecordingPipeline {
 
   // #3570 — movement-wake nudge for a parked link ([GpsMovementWakeNudge]).
   late final GpsMovementWakeNudge _wakeNudge = GpsMovementWakeNudge(
+    onSustainedMovement: Obd2VehiclePower.instance.noteMotion,
     wake: () {
       try {
         _ref.read(obd2ReconnectProvider.notifier).supervisor.wake();
@@ -233,8 +234,7 @@ class GpsOnlyRecordingPipeline implements RecordingPipeline {
     _gpsDiagnostics.record(fixAt: p.timestamp);
     // #2760 — the IMU detector's gates track the real speed (it has none).
     _imuFusion?.feedSpeedKmh(sample.speedKmh);
-    // #3570 — sustained movement proves the engine runs: a parked
-    // (engineOff) link must redial (wake() no-ops otherwise).
+    // #3570 — sustained motion wakes a parked link without asserting engine power.
     _wakeNudge.onSpeed(sample.speedKmh);
     // #3319 — motion-gate the receiver (FGS-approved builds only).
     _gpsSource?.onSpeed(sample.speedKmh, DateTime.now().difference(startedAt));

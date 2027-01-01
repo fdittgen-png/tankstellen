@@ -14,6 +14,7 @@ import 'dart:math';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tankstellen/features/obd2/data/session/obd2_link_supervisor.dart';
+import 'package:tankstellen/features/obd2/data/session/obd2_dial_budget.dart';
 import 'package:tankstellen/features/obd2/data/session/obd2_service.dart';
 import 'package:tankstellen/features/obd2/data/transport/obd2_link_drop_signal.dart';
 import 'package:tankstellen/features/obd2/data/transport/obd2_transport.dart';
@@ -111,6 +112,113 @@ void main() {
       async.elapse(const Duration(minutes: 5));
       expect(first.calls, 1);
       expect(sup.state.value, Obd2LinkState.userDisconnected);
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 a budget-overrun dial drains before another socket opens',
+      () {
+    fakeAsync((async) {
+      final old = _GatedDial();
+      final fresh = _GatedDial();
+      late final Obd2LinkSupervisor sup;
+      var calls = 0;
+      sup = Obd2LinkSupervisor(
+        dial: () => ++calls == 1
+            ? dialWithBudget(old.dial, budget: const Duration(seconds: 5),
+                onOverrun: sup.holdDialDrain)
+            : fresh.dial(),
+        drops: drops.stream,
+        jitter: Random(42),
+      );
+      sup.notifyDrop('initial link drop');
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 10));
+      expect(calls, 1, reason: 'timeout is not native cancellation');
+      expect(sup.service, isNull);
+      old.succeed();
+      async.flushMicrotasks();
+      expect(old.transport.disconnects, 1);
+      expect(calls, 2);
+      fresh.succeed();
+      async.flushMicrotasks();
+      expect(sup.service, same(fresh.service));
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 automatic banner reset cannot supersede the active dial',
+      () {
+    fakeAsync((async) {
+      final first = _GatedDial();
+      final sup = build([first], []);
+      unawaited(sup.connect());
+      async.flushMicrotasks();
+      unawaited(sup.resetLink(automatic: true));
+      async.flushMicrotasks();
+      first.succeed();
+      async.flushMicrotasks();
+      expect(first.calls, 1);
+      expect(first.transport.disconnects, 0);
+      expect(sup.service, same(first.service));
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 reset during an in-flight dial fences late ready and redials',
+      () {
+    fakeAsync((async) {
+      final first = _GatedDial();
+      final second = _GatedDial();
+      final published = <Obd2LinkState>[];
+      final sup = build([first, second], published);
+      unawaited(sup.connect());
+      async.flushMicrotasks();
+      Obd2Service? result;
+      unawaited(sup.resetLink().then((s) => result = s));
+      async.flushMicrotasks();
+      expect(first.calls, 1);
+      expect(second.calls, 0);
+      first.succeed();
+      async.flushMicrotasks();
+      expect(first.transport.disconnects, 1);
+      expect(second.calls, 1);
+      expect(sup.service, isNull);
+      expect(published, isNot(contains(Obd2LinkState.ready)));
+      second.succeed();
+      async.flushMicrotasks();
+      expect(result, same(second.service));
+      expect(sup.service, same(second.service));
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 new reset after disconnect does not join cancelled reset', () {
+    fakeAsync((async) {
+      final old = _GatedDial();
+      final fresh = _GatedDial();
+      final sup = build([old, fresh], []);
+      Obd2Service? obsoleteResult = old.service;
+      Obd2Service? latestResult;
+      unawaited(sup.resetLink().then((s) => obsoleteResult = s));
+      async.flushMicrotasks();
+      unawaited(sup.disconnect());
+      async.flushMicrotasks();
+      unawaited(sup.resetLink().then((s) => latestResult = s));
+      async.flushMicrotasks();
+      old.succeed();
+      async.flushMicrotasks();
+      expect(obsoleteResult, isNull);
+      expect(old.transport.disconnects, 1);
+      expect(fresh.calls, 1);
+      fresh.succeed();
+      async.flushMicrotasks();
+      expect(latestResult, same(fresh.service));
+      expect(sup.service, same(fresh.service));
       unawaited(sup.dispose());
       async.flushMicrotasks();
     });
