@@ -122,6 +122,29 @@ void main() {
     expect(ids(t, 'trip_summaries'), {for (final e in trips) e.id});
   });
 
+  test('a new trip whose samples failed after the recording is completed at '
+      'the next launch', () async {
+    final trip = _trip(0, samples: 1800);
+    final t = _Failing((table, rows, call) =>
+        table == 'trip_details' && call == 0 ? Exception('network') : null);
+
+    await TripsSync.uploadSummary(trip, transport: t);
+    expect(ids(t, 'trip_summaries'), isEmpty);
+
+    await TripsSync.merge([trip], transport: t);
+    expect(ids(t, 'trip_details'), {'t0'});
+    expect(ids(t, 'trip_summaries'), {'t0'});
+  });
+
+  test('a new trip whose samples are refused for good still gets its summary',
+      () async {
+    final t = _Failing((table, rows, _) => table == 'trip_details'
+        ? const PostgrestException(message: 'bad json', code: '22P05')
+        : null);
+    await TripsSync.uploadSummary(_trip(0, samples: 10), transport: t);
+    expect(ids(t, 'trip_summaries'), {'t0'});
+  });
+
   test('samples the server refuses for good cost only that trip its samples',
       () async {
     final trips = [for (var i = 0; i < 3; i++) _trip(i, samples: 1800)];

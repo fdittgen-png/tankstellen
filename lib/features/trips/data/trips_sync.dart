@@ -13,7 +13,6 @@ import 'trips_sync_rows.dart';
 import 'trips_upload.dart';
 import '../../../core/logging/error_logger.dart';
 import '../../../core/logging/app_log.dart';
-import '../../../core/sync/sync_row_ops.dart';
 
 /// Per-trip-summary sync with Supabase (#1479 phase 2).
 ///
@@ -69,8 +68,9 @@ class TripsSync {
     return true;
   }
 
-  /// Upload [entry] to `public.trip_summaries`. No-op when the user
-  /// isn't signed into TankSync.
+  /// Upload a just-recorded [entry]: samples to `public.trip_details`, then
+  /// the summary to `public.trip_summaries`. No-op when the user isn't
+  /// signed into TankSync.
   ///
   /// Caller is responsible for the consent gate (`consentSyncTrips`)
   /// — the wire layer doesn't read consent so it stays a pure I/O
@@ -95,65 +95,13 @@ class TripsSync {
       );
       return;
     }
+    // Same order and failure rules as the launch upload: no summary until the
+    // samples are settled, so a failed upload is repeated by the next [merge].
     try {
-      await t.upsert(
-        'trip_summaries',
-        [TripsSyncRows.buildSummaryRow(entry, t.userId)],
-        onConflict: 'user_id,id',
-      );
-      log.debug('TripsSync.uploadSummary: uploaded ${entry.id}', tag: 'sync');
+      await TripsUpload.uploadInBatches(t, [entry], null);
     } catch (e, st) {
       if (_fenced(e, 'uploadSummary')) return;
       log.error(e, st, layer: ErrorLayer.sync, context: {'where': 'TripsSync.uploadSummary FAILED for ${entry.id}', 'entity': entry.id});
-    }
-    // Phase 4 (#1541) — fan out the heavy blob to `trip_details`.
-    // [uploadDetails] no-ops when the entry has no samples /
-    // diagnostics, so legacy / empty trips don't pay a wasted round
-    // trip. Errors are logged inside and intentionally don't propagate
-    // — a missing details row is a soft degradation (the list view
-    // still works), not a hard failure of the summary upload.
-    await uploadDetails(entry, transport: t);
-  }
-
-  /// Upload the heavy per-tick blob — `samples` + `gpsd` — for [entry]
-  /// to `public.trip_details` (#1479 phase 4). No-op when the user
-  /// isn't signed in or when the entry carries no samples and no
-  /// diagnostics (an empty payload would just round-trip as nothing).
-  ///
-  /// Sibling to [uploadSummary]: the summary table powers the cheap
-  /// cross-device list view, the details table is the per-trip blob
-  /// fetched on-demand when the user opens a trip recorded on
-  /// another phone. Same `(user_id, id)` composite primary key as
-  /// the migration in
-  /// `supabase/migrations/20260507000001_trip_summaries_and_details.sql`.
-  static Future<void> uploadDetails(
-    TripHistoryEntry entry, {
-    SyncTransport? transport,
-  }) async {
-    final t = _transport(transport, 'uploadDetails');
-    if (t == null) return;
-    if (entry.samples.isEmpty && entry.gpsSampleDiagnostics.isEmpty) {
-      // Nothing heavy to ship — the compact summary already
-      // carries everything the list view needs.
-      return;
-    }
-    try {
-      await t.upsert(
-        'trip_details',
-        [
-          {
-            'id': entry.id,
-            'user_id': t.userId,
-            'data': tripDetailsJson(entry),
-            'updated_at': SyncRowOps.lwwStamp(null),
-          },
-        ],
-        onConflict: 'user_id,id',
-      );
-      log.debug('TripsSync.uploadDetails: uploaded ${entry.id}', tag: 'sync');
-    } catch (e, st) {
-      if (_fenced(e, 'uploadDetails')) return;
-      log.error(e, st, layer: ErrorLayer.sync, context: {'where': 'TripsSync.uploadDetails FAILED for ${entry.id}', 'entity': entry.id});
     }
   }
 

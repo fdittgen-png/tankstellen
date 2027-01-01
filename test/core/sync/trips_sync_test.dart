@@ -98,29 +98,6 @@ void main() {
     );
 
     test(
-      '#1541 phase 4 — uploadDetails is a no-op when not signed in',
-      () async {
-        final entry = TripHistoryEntry(
-          id: 'details-noauth',
-          vehicleId: null,
-          summary: TripSummary(
-            startedAt: DateTime(2026, 5, 11, 12),
-            endedAt: DateTime(2026, 5, 11, 12, 20),
-            distanceKm: 9,
-            maxRpm: 2700,
-            highRpmSeconds: 0,
-            idleSeconds: 12,
-            harshBrakes: 0,
-            harshAccelerations: 0,
-          ),
-        );
-        // No samples / gpsd here so even an authenticated caller would
-        // skip the upsert. The point of THIS test is the auth gate.
-        await TripsSync.uploadDetails(entry);
-      },
-    );
-
-    test(
       '#1541 phase 4 — fetchDetails returns null when not signed in',
       () async {
         final result = await TripsSync.fetchDetails('any-trip-id');
@@ -562,7 +539,7 @@ void main() {
       expect(transport.upsertedRows('trip_details'), isEmpty);
     });
 
-    test('uploadDetails ships the heavy blob to trip_details', () async {
+    test('uploadSummary ships the heavy blob to trip_details', () async {
       final heavy = trip('t-2',
           samples: [TripSample(timestamp: started, speedKmh: 10, rpm: 1200)]);
       await TripsSync.uploadSummary(heavy, transport: transport);

@@ -44,7 +44,7 @@ class TripsSyncRows {
     return rows;
   }
 
-  /// Pure multi-row analogue of the single-trip [uploadDetails] payload.
+  /// The `trip_details` rows of a batch.
   /// Entries with no `samples` AND no `gpsd` contribute nothing (matches
   /// the single-trip no-op guard). A unit-testable seam.
   static List<Map<String, dynamic>> buildDetailRows(
@@ -88,7 +88,7 @@ class TripsSyncRows {
       // WITHOUT the per-tick `samples` and GPS-diagnostics arrays so a
       // 60-min commute is ~1 KB instead of ~250 KB. The full blob
       // (samples + gpsd) goes to `public.trip_details` in
-      // [uploadDetails] right after.
+      // `TripsUpload`, before this row.
       'data': compactSummaryJson(entry),
       'updated_at': SyncRowOps.lwwStamp(now),
     };
