@@ -87,6 +87,13 @@ class _HeldReadTransport extends _FakeTransport {
   }
 }
 
+class _HeldThrowingReadService extends Obd2Service {
+  _HeldThrowingReadService() : super(_FakeTransport(Queue<int?>()));
+  final gate = Completer<int?>();
+  @override
+  Future<int?> readSpeedKmh() => gate.future;
+}
+
 void main() {
   silenceErrorLoggerSpool();
   const Duration shortPoll = Duration(milliseconds: 5);
@@ -140,6 +147,26 @@ void main() {
       expect(transport.sendCalls, 1);
       unawaited(sub.cancel());
       async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 late thrown speed read after cancellation is ignored', () {
+    fakeAsync((async) {
+      final service = _HeldThrowingReadService();
+      final stream = Obd2SpeedStream(service, mac: mac, pollPeriod: shortPoll);
+      final samples = <double>[];
+      final errors = <Object>[];
+      final sub = stream.stream.listen(samples.add,
+          onError: (Object error) => errors.add(error));
+      async.flushMicrotasks();
+      unawaited(sub.cancel());
+      async.flushMicrotasks();
+      service.gate.completeError(StateError('late PID error'), StackTrace.current);
+      async.flushMicrotasks();
+      expect(samples, isEmpty);
+      expect(errors, isEmpty);
+      expect(AutoRecordTraceLog.snapshot()
+          .where((e) => (e.detail ?? '').contains('readSpeedKmh threw')), isEmpty);
     });
   });
 

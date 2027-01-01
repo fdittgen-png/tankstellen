@@ -175,8 +175,9 @@ class Obd2LinkSupervisor {
     _standDown.reset(); // #3603
     final dead = _service;
     _service = null;
+    final closing = _release(dead, 'disconnect');
     _setState(Obd2LinkState.userDisconnected);
-    await _release(dead, 'disconnect');
+    await closing;
   }
 
   /// The single intent gate (research rule 7): auto-dialing is allowed
@@ -184,10 +185,8 @@ class Obd2LinkSupervisor {
   bool get _mayAutoDial =>
       !_userRequestedDisconnect && _state.value != Obd2LinkState.engineOff;
 
-  /// Single flight. Interactive overrides join a live result or queue
-  /// behind a missed attempt (#3553). Automated callers keep backoff.
-  /// #4343/#4680 — a cancelled intent never adopts or supplies a result to
-  /// a newer caller; the old work drains before the next attempt.
+  /// #3553/#4343/#4680 — one dial at a time; a newer intent waits for
+  /// the old work to drain, never adopts its result.
   Future<Obd2Service?> _attempt(
       {required bool userInitiated, Obd2LinkDialer? dialer}) {
     final inFlight = _attemptInFlight;
@@ -195,17 +194,15 @@ class Obd2LinkSupervisor {
     if (inFlight != null) {
       final sameIntent = _attemptInFlightIntent == intent;
       if (dialer == null && sameIntent) return inFlight;
-      Future<Obd2Service?> next() => _disposed || intent != _intent
-          ? Future<Obd2Service?>.value()
-          : _attempt(userInitiated: userInitiated, dialer: dialer);
+      Future<Obd2Service?> next([Obd2Service? result, (Object, StackTrace)? fault]) {
+        if (_disposed || intent != _intent) return Future<Obd2Service?>.value();
+        if (sameIntent && fault != null) Error.throwWithStackTrace(fault.$1, fault.$2);
+        if (sameIntent && result != null) return Future.value(result);
+        return _attempt(userInitiated: userInitiated, dialer: dialer);
+      }
       return inFlight.then<Obd2Service?>(
-        (svc) => _disposed || intent != _intent
-            ? null
-            : sameIntent && svc != null ? svc : next(),
-        onError: (Object error, StackTrace stack) {
-          if (!sameIntent) return next();
-          Error.throwWithStackTrace(error, stack);
-        },
+        next,
+        onError: (Object error, StackTrace stack) => next(null, (error, stack)),
       );
     }
     final future = _attemptOnce(userInitiated: userInitiated, dialer: dialer);
@@ -233,6 +230,8 @@ class Obd2LinkSupervisor {
     }
     _setState(
         userInitiated ? Obd2LinkState.connecting : Obd2LinkState.reconnecting);
+    // A synchronous state listener may have cancelled this dial.
+    if (_disposed || intent != _intent || !_mayAutoDial) return null;
     Obd2Service? fresh;
     Object? failure;
     try {
@@ -257,9 +256,7 @@ class Obd2LinkSupervisor {
       return null;
     }
     if (fresh != null) {
-      // #3534 — close the drop timeline: a recovery names how many dials
-      // it took (attempt 1 = the immediate post-drop dial). A plain
-      // user-initiated first connect is 0 prior misses.
+      // #3534 — close the drop timeline with the recovery dial count.
       BreadcrumbCollector.add(
         'OBD2 link ready',
         detail: userInitiated && _attemptCount == 0
@@ -271,15 +268,16 @@ class Obd2LinkSupervisor {
       _attemptCount = 0;
       _standDown.noteReady(); // #3603 — clears misses, arms flap clock
       _setState(Obd2LinkState.ready);
-      return fresh;
+      // A synchronous ready listener can immediately retire the service.
+      return !_disposed && intent == _intent && identical(_service, fresh) &&
+          _state.value == Obd2LinkState.ready ? fresh : null;
     }
     _attemptCount++;
     _standDown.noteMiss(failure); // #3603 — identical-signature streak
-    // Miss (null or fault): grow the backoff and re-arm — but only when
-    // auto-dialing is still allowed. There is deliberately NO attempt
-    // cap and NO terminal-failed state.
+    // A miss rearms backoff while permitted; no terminal-failed state.
     if (_mayAutoDial) {
       _setState(Obd2LinkState.reconnecting);
+      if (_disposed || intent != _intent || !_mayAutoDial) return null;
       _armBackoffTimer();
     }
     if (userInitiated && failure != null) {
@@ -315,8 +313,8 @@ class Obd2LinkSupervisor {
 
   void _setState(Obd2LinkState next) {
     if (_disposed || _state.value == next) return;
-    _state.value = next;
     if (!_states.isClosed) _states.add(next);
+    _state.value = next;
   }
 
   /// Detach from the drop signal and stop all timers. The current

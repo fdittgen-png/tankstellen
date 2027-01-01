@@ -84,6 +84,13 @@ void main() {
   const String mac = 'D4:E9:5E:A8:CD:7E';
   const Duration shortPoll = Duration(milliseconds: 5);
 
+  Future<void> waitForCondition(bool Function() condition) async {
+    final deadline = Stopwatch()..start();
+    while (!condition() && deadline.elapsed < const Duration(seconds: 2)) {
+      await Future<void>.delayed(shortPoll);
+    }
+  }
+
   late FakeBackgroundAdapterListener listener;
   late AutoTripCoordinator coordinator;
   late Obd2LinkSupervisor supervisor;
@@ -157,7 +164,7 @@ void main() {
     coordinator = buildCoordinator(opener: (_) async => fresh.service);
     await coordinator.start();
     listener.emitConnected(mac);
-    await Future<void>.delayed(shortPoll * 12);
+    await waitForCondition(() => handedOffServices.isNotEmpty);
 
     expect(handedOffServices, hasLength(1),
         reason: 'movement on the FRESH service must start a trip — the '
@@ -194,9 +201,12 @@ void main() {
     // Let the reuse path wire the speed stream and deliver a sample,
     // then kill the transport mid-watch — the #3569 watchdog errors on
     // the next tick.
-    await Future<void>.delayed(shortPoll * 4);
+    await waitForCondition(() => held.transport.speedQueue.length < 2);
+    expect(held.transport.speedQueue.length, lessThan(2),
+        reason: 'the movement watch must have actually read a sample');
     held.transport.connected = false;
-    await Future<void>.delayed(shortPoll * 4);
+    await waitForCondition(() => supervisor.service == null &&
+        supervisor.state.value != Obd2LinkState.ready);
 
     expect(supervisor.service, isNull,
         reason: 'the supervisor must stop serving the dead service');

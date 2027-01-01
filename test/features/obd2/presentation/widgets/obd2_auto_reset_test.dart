@@ -3,6 +3,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tankstellen/features/obd2/presentation/obd2_connection_reset_action.dart';
 import 'package:tankstellen/features/obd2/presentation/widgets/obd2_auto_reset.dart';
 import 'package:tankstellen/features/obd2/data/session/obd2_link_supervisor.dart';
 import 'package:tankstellen/features/obd2/providers/obd2_reconnect_provider.dart';
@@ -12,20 +14,48 @@ import '../../../../helpers/pump_app.dart';
 // Observe the actual automatic request, not an outcome snackbar which
 // used to falsely label an unattempted reset as completed.
 class _FakeReconnect extends Obd2Reconnect {
+  _FakeReconnect({this.status = Obd2LinkState.reconnecting,
+    this.asleep = false, this.linked = false});
+  final Obd2LinkState status;
+  final bool asleep, linked;
   final requests = <bool>[];
   @override
-  Obd2LinkState build() => Obd2LinkState.reconnecting;
+  Obd2LinkState build() => status;
   @override
-  bool get carAsleep => false;
+  bool get carAsleep => asleep;
   @override
   Future<bool> resetConnection({bool automatic = false,
       void Function()? onChipResetConfirmed}) async {
     requests.add(automatic);
-    return false;
+    return linked;
   }
 }
 
 void main() {
+  group('manual reset reports actual result (#4680)', () {
+    for (final (owner, message, called) in [
+      (_FakeReconnect(asleep: true), 'Engine is off — start it to reconnect', false),
+      (_FakeReconnect(linked: true, status: Obd2LinkState.ready),
+          'Adapter reset — connection re-established', true),
+      (_FakeReconnect(status: Obd2LinkState.engineOff),
+          'Start the engine to reconnect', true),
+      (_FakeReconnect(status: Obd2LinkState.userDisconnected),
+          'The OBD2 adapter disconnected. Reconnect and try again.', true),
+    ]) {
+      testWidgets(message, (tester) async {
+        await pumpApp(tester, Consumer(builder: (context, ref, _) =>
+            TextButton(
+                onPressed: () => runObd2ConnectionReset(context, ref),
+                child: const Text('Reset'))),
+            overrides: [obd2ReconnectProvider.overrideWith(() => owner)]);
+        await tester.tap(find.text('Reset'));
+        await tester.pumpAndSettle();
+        expect(find.text(message), findsOneWidget);
+        expect(owner.requests, called ? [false] : isEmpty);
+      });
+    }
+  });
+
   group('Obd2AutoReset (#3963)', () {
     testWidgets('runs the reset by itself after the delay, once', (
       tester,

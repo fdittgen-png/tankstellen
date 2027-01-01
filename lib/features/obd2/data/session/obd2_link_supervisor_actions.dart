@@ -9,9 +9,8 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
   Future<void> _release(Obd2Service? dead, String where) {
     final prior = _releaseInFlight;
     if (dead == null) return prior ?? Future<void>.value();
-    final pending = prior == null
-        ? _releaseNow(dead, where)
-        : prior.then((_) => _releaseNow(dead, where));
+    final pending = Future<void>.value(prior)
+        .then((_) => _releaseNow(dead, where));
     _releaseInFlight = pending;
     return pending.whenComplete(() {
       if (identical(_releaseInFlight, pending)) _releaseInFlight = null;
@@ -161,8 +160,8 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
     // State leaves `ready` synchronously (no consumer adopts the corpse
     // meanwhile); the socket closes FIRST (the adapter's single RFCOMM
     // channel is free before any redial), then the normal drop path runs.
-    if (_mayAutoDial) _setState(Obd2LinkState.reconnecting);
     _releaseAfterDrop(dead, 'notifyDrop', reason, trafficked: trafficked);
+    if (_mayAutoDial) _setState(Obd2LinkState.reconnecting);
   }
 
   /// #3776 — deliberate death of an owned link (trip/self-test/reset).
@@ -174,9 +173,9 @@ extension Obd2LinkSupervisorActions on Obd2LinkSupervisor {
     final trafficked = service.sessionSuccessfulObdSends >=
         ReconnectStandDown.traffickedSendThreshold;
     _service = null;
-    if (_mayAutoDial) _setState(Obd2LinkState.reconnecting);
     _releaseAfterDrop(service, 'reportServiceDead', 'external:$reason',
         trafficked: trafficked);
+    if (_mayAutoDial) _setState(Obd2LinkState.reconnecting);
     return true;
   }
 
