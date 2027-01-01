@@ -19,6 +19,7 @@ import 'package:tankstellen/features/obd2/data/transport/obd2_link_drop_signal.d
 import 'package:tankstellen/features/obd2/data/session/obd2_link_supervisor.dart';
 import 'package:tankstellen/features/obd2/data/session/obd2_service.dart';
 import 'package:tankstellen/features/obd2/data/transport/obd2_transport.dart';
+import 'package:tankstellen/features/obd2/domain/obd2_connection_errors.dart';
 
 Obd2Service _liveService() => Obd2Service(FakeObd2Transport());
 
@@ -334,6 +335,30 @@ void main() {
       expect(sup.inStandDown, isFalse);
       expect(sup.state.value, Obd2LinkState.ready);
 
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 wake preserves pairing-required hold until explicit connect', () {
+    fakeAsync((async) {
+      dialer.enqueue(const Obd2PairingRequired());
+      final sup = build();
+      dropNow();
+      async.flushMicrotasks();
+      elapse(async, const Duration(seconds: 3));
+      expect(sup.inStandDown, isTrue);
+      final callsBefore = dialer.calls;
+      sup.wake();
+      async.flushMicrotasks();
+      expect(dialer.calls, callsBefore);
+      expect(sup.inStandDown, isTrue,
+          reason: 'motion cannot resolve a rejected/lost Bluetooth bond');
+      dialer.replaceAll(_liveService());
+      unawaited(sup.connect());
+      async.flushMicrotasks();
+      expect(dialer.calls, callsBefore + 1);
+      expect(sup.state.value, Obd2LinkState.ready);
       unawaited(sup.dispose());
       async.flushMicrotasks();
     });

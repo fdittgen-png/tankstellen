@@ -434,7 +434,7 @@ void main() {
     // motion term (a mute bus on a moving car is a broken link, not a
     // parked car) plus the comment that says why.
     // #4680 — serialize close/dial and retire verbose historical commentary.
-    'lib/features/obd2/data/session/obd2_link_supervisor.dart': 616,
+    'lib/features/obd2/data/session/obd2_link_supervisor.dart': 613,
     'lib/features/obd2/presentation/widgets/obd2_adapter_picker.dart': 601,
     // #4068 — 586 → 581: both grace finalisers collapse their flag writes into `_host.finalise()`.
     // #4385 — 579 → 611: the owner's park / stand-down reaches the session

@@ -21,6 +21,7 @@ import 'package:tankstellen/features/obd2/data/transport/obd2_link_drop_signal.d
 import 'package:tankstellen/features/obd2/data/session/obd2_link_supervisor.dart';
 import 'package:tankstellen/features/obd2/data/session/obd2_service.dart';
 import 'package:tankstellen/features/obd2/data/transport/obd2_transport.dart';
+import '../../helpers/silence_error_logger.dart';
 
 class _HeldCloseTransport extends FakeObd2Transport {
   final closeGate = Completer<void>();
@@ -33,7 +34,18 @@ class _HeldCloseTransport extends FakeObd2Transport {
   }
 }
 
+class _ThrowingCloseTransport extends FakeObd2Transport {
+  int closes = 0;
+  @override
+  Future<void> disconnect() async {
+    closes++;
+    await super.disconnect();
+    throw StateError('close fault');
+  }
+}
+
 void main() {
+  silenceErrorLoggerSpool();
   late StreamController<Obd2LinkDropEvent> drops;
 
   setUp(() => drops = StreamController<Obd2LinkDropEvent>.broadcast());
@@ -121,6 +133,62 @@ void main() {
       expect(sup.service, same(fresh));
       async.elapse(const Duration(minutes: 1));
       expect(calls, 2, reason: 'stale close tail must not recycle a fresh link');
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 state listener cannot redial before close ownership is set',
+      () {
+    fakeAsync((async) {
+      final transport = _HeldCloseTransport();
+      unawaited(transport.connect());
+      final old = Obd2Service(transport);
+      late Obd2Service fresh;
+      unawaited(connectedService().then((svc) => fresh = svc));
+      async.flushMicrotasks();
+      var calls = 0;
+      final sup = build(() async => ++calls == 1 ? old : fresh);
+      unawaited(sup.connect());
+      async.flushMicrotasks();
+      sup.state.addListener(() {
+        if (sup.state.value == Obd2LinkState.reconnecting) {
+          unawaited(sup.connect());
+        }
+      });
+      expect(sup.reportServiceDead(old, reason: 'lost ECU'), isTrue);
+      async.flushMicrotasks();
+      expect(calls, 1);
+      expect(transport.closes, 1);
+      expect(transport.isConnected, isTrue);
+      transport.closeGate.complete();
+      async.flushMicrotasks();
+      expect(transport.isConnected, isFalse);
+      expect(calls, 2);
+      expect(sup.service, same(fresh));
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 a throwing close cannot derail fresh dial ownership', () {
+    fakeAsync((async) {
+      final transport = _ThrowingCloseTransport();
+      unawaited(transport.connect());
+      final old = Obd2Service(transport);
+      late Obd2Service fresh;
+      unawaited(connectedService().then((svc) => fresh = svc));
+      async.flushMicrotasks();
+      var calls = 0;
+      final sup = build(() async => ++calls == 1 ? old : fresh);
+      unawaited(sup.connect());
+      async.flushMicrotasks();
+      expect(sup.reportServiceDead(old, reason: 'failed close'), isTrue);
+      async.flushMicrotasks();
+      expect(transport.closes, 1);
+      expect(transport.isConnected, isFalse);
+      expect(calls, 2);
+      expect(sup.service, same(fresh));
       unawaited(sup.dispose());
       async.flushMicrotasks();
     });

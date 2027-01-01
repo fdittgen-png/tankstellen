@@ -95,6 +95,23 @@ void main() {
     });
   });
 
+  test('#4680 automatic reset during backoff keeps scheduled retry', () {
+    fakeAsync((async) {
+      dialer.enqueue(null);
+      final sup = build();
+      sup.notifyDrop('initial failure');
+      async.flushMicrotasks();
+      expect(dialer.calls, 1);
+      unawaited(sup.resetLink(automatic: true));
+      async.flushMicrotasks();
+      expect(dialer.calls, 1);
+      async.elapse(const Duration(milliseconds: 600));
+      expect(dialer.calls, 2);
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
   test('drop → immediate dial → ready on success', () {
     fakeAsync((async) {
       dialer.enqueue(_liveService());

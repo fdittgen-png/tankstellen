@@ -11,6 +11,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tankstellen/features/obd2/data/transport/obd2_link_drop_signal.dart';
 import 'package:tankstellen/features/obd2/data/transport/obd2_transport.dart';
@@ -216,6 +217,52 @@ void main() {
           reason: 'obsolete rung cannot dial the old pin before new intent');
     });
 
+    test('#4680 default adapter overrun drains before rescan or new dial', () {
+      fakeAsync((async) {
+        final connection = _GatedConnection();
+        final container = buildContainer(
+          connection: connection,
+          pinned: const LastGoodAdapter(
+              mac: 'D4:OLD', transportKind: 'classic', name: 'vLinker FS'),
+          vehicle: const VehicleProfile(
+            id: 'veh-2', name: 'Second car', obd2AdapterMac: 'DC:NEW',
+          ),
+        );
+        final sup = container.read(obd2ReconnectProvider.notifier).supervisor;
+        Object? error;
+        unawaited(sup.connect().then<void>((_) => fail('expected deadline'),
+            onError: (Object e, StackTrace _) => error = e));
+        async.flushMicrotasks();
+        expect(connection.calls, ['transport-aware:DC:NEW']);
+        async.elapse(const Duration(seconds: 100));
+        expect(error, isA<TimeoutException>());
+        expect(connection.calls, ['transport-aware:DC:NEW']);
+        connection.first.complete(null);
+        async.flushMicrotasks();
+        expect(connection.calls.take(2),
+            ['transport-aware:DC:NEW', 'transport-aware:DC:NEW']);
+        container.dispose();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('#4680 BLE pin uses current vehicle adapter profile', () async {
+      final connection = _FakeConnection();
+      final container = buildContainer(
+        connection: connection,
+        pinned: const LastGoodAdapter(
+            mac: 'D4:SAME', transportKind: 'ble', name: 'Old name'),
+        vehicle: const VehicleProfile(
+          id: 'veh-1', name: 'Clio', obd2AdapterMac: 'D4:SAME',
+          obd2AdapterName: 'Current profile',
+        ),
+      );
+      await container.read(obd2ReconnectProvider.notifier).supervisor.connect();
+      expect(connection.calls.first, 'ble-direct:D4:SAME');
+      expect(connection.bleNames.first, 'Current profile');
+      expect(connection.bleFallbacks.first, isFalse);
+    });
+
     test(
         'when the vehicle adapter and the pin AGREE, no extra dial is '
         'added — the pinned fast path runs first as before', () async {
@@ -401,6 +448,8 @@ class _FakeConnectionWithService implements Obd2ConnectionService {
 class _FakeConnection implements Obd2ConnectionService {
   final List<String> calls = [];
   final List<String?> classicNames = [];
+  final List<String?> bleNames = [];
+  final List<bool> bleFallbacks = [];
 
   @override
   Future<Obd2Service?> connectByMacTransportAware(
@@ -428,6 +477,8 @@ class _FakeConnection implements Obd2ConnectionService {
     String? adapterName,
   }) async {
     calls.add('ble-direct:$mac');
+    bleNames.add(adapterName);
+    bleFallbacks.add(fallbackToScan);
     return null;
   }
 

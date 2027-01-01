@@ -117,6 +117,152 @@ void main() {
     });
   });
 
+  test('#4680 automated connect joins the current user dial', () {
+    fakeAsync((async) {
+      final first = _GatedDial();
+      final override = _GatedDial();
+      final sup = build([first], []);
+      Obd2Service? got;
+      unawaited(sup.connect());
+      async.flushMicrotasks();
+      unawaited(sup.connectWith(override.dial, automated: true)
+          .then((svc) => got = svc));
+      async.flushMicrotasks();
+      expect(override.calls, 0);
+      first.succeed();
+      async.flushMicrotasks();
+      expect(got, same(first.service));
+      expect(sup.service, same(first.service));
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 automated connect cannot join obsolete user intent', () {
+    fakeAsync((async) {
+      final old = _GatedDial();
+      final fresh = _GatedDial();
+      final override = _GatedDial();
+      final sup = build([old, fresh], []);
+      unawaited(sup.connect());
+      async.flushMicrotasks();
+      unawaited(sup.disconnect());
+      async.flushMicrotasks();
+      unawaited(sup.connect());
+      Obd2Service? got = old.service;
+      unawaited(sup.connectWith(override.dial, automated: true)
+          .then((svc) => got = svc));
+      async.flushMicrotasks();
+      expect(got, isNull);
+      expect(override.calls, 0);
+      expect(fresh.calls, 0);
+      old.succeed();
+      async.flushMicrotasks();
+      expect(old.transport.disconnects, 1);
+      expect(fresh.calls, 1);
+      fresh.succeed();
+      async.flushMicrotasks();
+      expect(sup.service, same(fresh.service));
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 same-intent queued override propagates user dial fault', () {
+    fakeAsync((async) {
+      final first = _GatedDial();
+      final override = _GatedDial();
+      final sup = build([first], []);
+      final error = StateError('dial failed');
+      final failures = <Object>[];
+      unawaited(sup.connect().then<void>((_) => fail('unexpected success'),
+          onError: (Object e, StackTrace _) => failures.add(e)));
+      async.flushMicrotasks();
+      unawaited(sup.connectWith(override.dial).then<void>(
+          (_) => fail('unexpected override success'),
+          onError: (Object e, StackTrace _) => failures.add(e)));
+      first.gate.completeError(error, StackTrace.current);
+      async.flushMicrotasks();
+      expect(failures, [same(error), same(error)]);
+      expect(override.calls, 0);
+      expect(sup.state.value, Obd2LinkState.reconnecting);
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 synchronous connecting listener cancels before socket dial',
+      () {
+    fakeAsync((async) {
+      final old = _GatedDial();
+      final published = <Obd2LinkState>[];
+      final sup = build([old], published);
+      sup.state.addListener(() {
+        if (sup.state.value == Obd2LinkState.connecting) {
+          unawaited(sup.disconnect());
+        }
+      });
+      Obd2Service? got = old.service;
+      unawaited(sup.connect().then((svc) => got = svc));
+      async.flushMicrotasks();
+      expect(old.calls, 0, reason: 'cancelled before native socket work');
+      expect(got, isNull);
+      expect(sup.state.value, Obd2LinkState.userDisconnected);
+      expect(published, [Obd2LinkState.connecting, Obd2LinkState.userDisconnected]);
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 synchronous ready listener can retire link before return', () {
+    fakeAsync((async) {
+      final dial = _GatedDial();
+      final published = <Obd2LinkState>[];
+      final sup = build([dial], published);
+      sup.state.addListener(() {
+        if (sup.state.value == Obd2LinkState.ready) {
+          unawaited(sup.disconnect());
+        }
+      });
+      Obd2Service? got = dial.service;
+      unawaited(sup.connect().then((svc) => got = svc));
+      async.flushMicrotasks();
+      dial.succeed();
+      async.flushMicrotasks();
+      expect(got, isNull, reason: 'ready listener retired this result');
+      expect(dial.transport.disconnects, 1);
+      expect(dial.transport.isConnected, isFalse);
+      expect(sup.state.value, Obd2LinkState.userDisconnected);
+      expect(published.last, Obd2LinkState.userDisconnected);
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('#4680 synchronous disconnect on dial miss leaves retry parked', () {
+    fakeAsync((async) {
+      final old = _GatedDial();
+      final extra = _GatedDial();
+      final sup = build([old, extra], []);
+      sup.state.addListener(() {
+        if (sup.state.value == Obd2LinkState.reconnecting) {
+          unawaited(sup.disconnect());
+        }
+      });
+      Obd2Service? got = old.service;
+      unawaited(sup.connect().then((svc) => got = svc));
+      async.flushMicrotasks();
+      old.gate.completeError(StateError('dial failed'), StackTrace.current);
+      async.flushMicrotasks();
+      expect(got, isNull);
+      expect(sup.state.value, Obd2LinkState.userDisconnected);
+      async.elapse(const Duration(minutes: 5));
+      expect(extra.calls, 0);
+      unawaited(sup.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
   test('#4680 a budget-overrun dial drains before another socket opens',
       () {
     fakeAsync((async) {
