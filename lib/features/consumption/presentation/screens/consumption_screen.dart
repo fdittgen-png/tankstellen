@@ -162,6 +162,9 @@ class _ConsumptionScreenState extends ConsumerState<ConsumptionScreen>
             .toList(growable: false);
     return PageScaffold(
       title: l.trajetsTabLabel,
+      // #4678 — preserve room for the title plus the accessible adapter,
+      // map and overflow actions without shrinking tap targets.
+      titleSpacing: 8,
       leading: _vehiclesLeading(l),
       bodyPadding: EdgeInsets.zero,
       actions: [ConsumptionAppBarActions(tripIds: tripIds)],
@@ -187,6 +190,7 @@ class _ConsumptionScreenState extends ConsumerState<ConsumptionScreen>
     if (!showCharging) {
       return PageScaffold(
         title: l.consumptionTabFuel,
+        titleSpacing: 8,
         leading: _vehiclesLeading(l),
         bodyPadding: EdgeInsets.zero,
         actions: const [ConsumptionAppBarActions()],
@@ -201,6 +205,7 @@ class _ConsumptionScreenState extends ConsumerState<ConsumptionScreen>
     final isCharging = controller.index == 1;
     return PageScaffold(
       title: l.consumptionTabFuel,
+      titleSpacing: 8,
       leading: _vehiclesLeading(l),
       bodyPadding: EdgeInsets.zero,
       actions: const [ConsumptionAppBarActions()],
