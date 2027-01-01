@@ -12,12 +12,10 @@ import '../../data/session/obd2_link_supervisor.dart';
 import '../../providers/obd2_connection_state_provider.dart';
 import '../../providers/obd2_reconnect_provider.dart';
 
-/// Tiny always-visible OBD2 connection indicator (#784).
+/// Compact contextual OBD2 connection indicator (#784, #4678).
 ///
-/// Sits in the shell's app-bar area alongside the trip-recording
-/// banner. Renders as zero-size when no adapter has ever been paired
-/// — zero UX weight for unconfigured users, only appearing once the
-/// adapter is remembered.
+/// Sits in the existing vehicle toolbar, never above the system status bar.
+/// Renders as zero-size when no status needs attention.
 ///
 /// Colours:
 /// - green  = connected
@@ -34,10 +32,9 @@ class Obd2StatusDot extends ConsumerWidget {
     // #3505 — the idle reconnect loop surfaces HERE (pulsing amber +
     // the spoken/semantics label), not as an app-wide strip.
     final linkState = ref.watch(obd2ReconnectProvider);
-    final reconnecting = linkState == Obd2LinkState.reconnecting;
+    final (reconnecting, engineOff) = _linkPresentation(snapshot, linkState);
     // #3570 — the parked engineOff state was invisible: no dot case, so
     // the user drove with no hint that auto-reconnect was paused.
-    final engineOff = linkState == Obd2LinkState.engineOff;
     if (!snapshot.hasVisibleIndicator && !reconnecting && !engineOff) {
       return const SizedBox.shrink();
     }
@@ -62,12 +59,26 @@ class Obd2StatusDot extends ConsumerWidget {
       child: InkWell(
         key: const Key('obd2StatusDot'),
         customBorder: const CircleBorder(),
-        onTap: () => _openSheet(context, ref, snapshot, l, engineOff: engineOff),
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: reconnecting ? _PulsingDot(child: dot) : dot,
+        onTap: () => _openSheet(context),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(child: reconnecting ? _PulsingDot(child: dot) : dot),
         ),
       ),
+    );
+  }
+
+  // A denied permission needs user action, even when the supervisor has
+  // not yet left an earlier reconnect or engine-off state.
+  (bool, bool) _linkPresentation(
+    Obd2ConnectionSnapshot snapshot,
+    Obd2LinkState linkState,
+  ) {
+    final denied = snapshot.state == Obd2ConnectionState.permissionDenied;
+    return (
+      !denied && linkState == Obd2LinkState.reconnecting,
+      !denied && linkState == Obd2LinkState.engineOff,
     );
   }
 
@@ -87,74 +98,84 @@ class Obd2StatusDot extends ConsumerWidget {
     }
   }
 
-  void _openSheet(
-    BuildContext context,
-    WidgetRef ref,
-    Obd2ConnectionSnapshot snapshot,
-    AppLocalizations l, {
-    bool engineOff = false,
-  }) {
-    final name = snapshot.adapterName ?? (l.obd2StatusNoAdapter);
-    final mac = snapshot.adapterMac;
+  void _openSheet(BuildContext context) {
     unawaited(
       showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
-        builder: (ctx) {
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(name, style: Theme.of(ctx).textTheme.titleMedium),
-                  if (mac != null) ...[
-                    const SizedBox(height: 4),
-                    Text(mac, style: Theme.of(ctx).textTheme.bodySmall),
-                  ],
-                  const SizedBox(height: 12),
-                  Text(
-                    engineOff
-                        ? l.obd2StatusEngineOffBody
-                        : _description(snapshot.state, l),
-                    style: Theme.of(ctx).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        key: const Key('obd2StatusDotForget'),
-                        onPressed: () {
-                          ref
-                              .read(obd2ConnectionStatusProvider.notifier)
-                              .markIdle();
-                          Navigator.of(ctx).pop();
-                        },
-                        child: Text(l.obd2StatusForget),
-                      ),
-                      if (engineOff)
-                        FilledButton(
-                          key: const Key('obd2StatusDotWake'),
+        // The toolbar may replace the dot while this modal is open. The
+        // modal owns its ref and follows the current state, not the
+        // potentially disposed opening widget or its stale snapshot.
+        builder: (_) => Consumer(
+          builder: (ctx, sheetRef, _) {
+            final l = AppLocalizations.of(ctx);
+            final snapshot = sheetRef.watch(obd2ConnectionStatusProvider);
+            final linkState = sheetRef.watch(obd2ReconnectProvider);
+            final (reconnecting, engineOff) = _linkPresentation(
+              snapshot,
+              linkState,
+            );
+            final name = snapshot.adapterName ?? l.obd2StatusNoAdapter;
+            final mac = snapshot.adapterMac;
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: Theme.of(ctx).textTheme.titleMedium),
+                    if (mac != null) ...[
+                      const SizedBox(height: 4),
+                      Text(mac, style: Theme.of(ctx).textTheme.bodySmall),
+                    ],
+                    const SizedBox(height: 12),
+                    Text(
+                      engineOff
+                          ? l.obd2StatusEngineOffBody
+                          : reconnecting
+                          ? l.obd2ReconnectInProgress
+                          : _description(snapshot.state, l),
+                      style: Theme.of(ctx).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        TextButton(
+                          key: const Key('obd2StatusDotForget'),
                           onPressed: () {
-                            // #3570 — manual exit from the engineOff park:
-                            // wake() re-arms the supervisor and dials.
-                            ref
-                                .read(obd2ReconnectProvider.notifier)
-                                .supervisor
-                                .wake();
+                            sheetRef
+                                .read(obd2ConnectionStatusProvider.notifier)
+                                .markIdle();
                             Navigator.of(ctx).pop();
                           },
-                          child: Text(l.obd2StatusReconnectNow),
+                          child: Text(l.obd2StatusForget),
                         ),
-                    ],
-                  ),
-                ],
+                        if (engineOff)
+                          FilledButton(
+                            key: const Key('obd2StatusDotWake'),
+                            onPressed: () {
+                              // #3570 — manual exit from the engineOff park:
+                              // wake() re-arms the supervisor and dials.
+                              sheetRef
+                                  .read(obd2ReconnectProvider.notifier)
+                                  .supervisor
+                                  .wake();
+                              Navigator.of(ctx).pop();
+                            },
+                            child: Text(l.obd2StatusReconnectNow),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -198,9 +219,10 @@ class _PulsingDotState extends State<_PulsingDot>
 
   @override
   Widget build(BuildContext context) => FadeTransition(
-        opacity: Tween<double>(begin: 0.35, end: 1).animate(
-          CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-        ),
-        child: widget.child,
-      );
+    opacity: Tween<double>(
+      begin: 0.35,
+      end: 1,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut)),
+    child: widget.child,
+  );
 }

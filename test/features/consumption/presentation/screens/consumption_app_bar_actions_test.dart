@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tankstellen/features/trips/data/trip_history_repository.dart';
@@ -35,11 +36,9 @@ class _FixedChargingLogs extends ChargingLogs {
   Future<List<ChargingLog>> build() async => const [];
 }
 
-/// An active vehicle with a paired OBD2 adapter MAC, so the title-bar
-/// [Obd2StatusChip] self-hides (the "paired but disconnected" branch
-/// renders a zero-size box, letting the global status dot carry the
-/// signal). This keeps the trailing-action count deterministic — just
-/// the overflow kebab.
+/// An active vehicle with a paired but currently disconnected OBD2 adapter.
+/// #4678 keeps its adapter action in the existing toolbar instead of
+/// inserting a separate global status strip.
 class _PairedVehicle extends ActiveVehicleProfile {
   @override
   VehicleProfile? build() => const VehicleProfile(
@@ -79,6 +78,7 @@ Future<void> _pump(
   WidgetTester tester, {
   required ConsumptionSection section,
   required FeatureFlags Function() flags,
+  Locale locale = const Locale('en'),
 }) async {
   final router = GoRouter(
     initialLocation: '/screen',
@@ -103,6 +103,7 @@ Future<void> _pump(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       routerConfig: router,
+      locale: locale,
     ),
     overrides: [
       fillUpListProvider.overrideWith(() => _FixedFillUpList()),
@@ -119,24 +120,40 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('ConsumptionAppBarActions — title no longer truncates (#2756)', () {
-    testWidgets('Carburant: full title, no visible IconButton but the kebab', (
+    testWidgets('Carburant: full title, adapter action and overflow kebab', (
       tester,
     ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(384, 824);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
       await _pump(
         tester,
         section: ConsumptionSection.fuel,
         flags: () => _CarbonOnFlags(),
+        locale: const Locale('fr'),
       );
 
-      // The full "Fuel" title is rendered (no "Car…" truncation).
+      // The full "Carburant" title is rendered (no "Car…" truncation).
+      final title = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Carburant'),
+      );
+      expect(title, findsOneWidget);
       expect(
-        find.descendant(of: find.byType(AppBar), matching: find.text('Fuel')),
-        findsOneWidget,
+        tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
+        isFalse,
       );
 
-      // Only the overflow kebab is a visible trailing IconButton (the
-      // OBD2 chip self-hides for a paired-but-disconnected adapter; the
-      // leading car icon is not a trailing action). No map on Carburant.
+      // #4678: adapter status is contextual, not a global strip. The
+      // paired-but-disconnected adapter must still be reachable.
+      final adapter = find.byKey(const Key('obd2DisconnectedChip'));
+      expect(adapter.hitTestable(), findsOneWidget);
+      expect(tester.widget<IconButton>(adapter).onPressed, isNotNull);
+      expect(find.byIcon(Icons.bluetooth_disabled), findsOneWidget);
+      expect(find.byKey(const Key('obd2StatusDot')), findsNothing);
+
+      // No map on Carburant; other actions remain in overflow.
       expect(
         find.byKey(const Key('consumption_overflow_menu')),
         findsOneWidget,
@@ -154,26 +171,41 @@ void main() {
       expect(find.byKey(const Key('export_backup')), findsNothing);
       expect(find.byKey(const Key('restore_backup')), findsNothing);
 
-      // The AppBar carries just 2 IconButtons total — the leading car
-      // icon + the trailing kebab; no stray trailing buttons remain.
+      // Three total: leading car, contextual adapter, trailing kebab.
+      // No stray trailing buttons remain.
       final appBarIconButtons = find.descendant(
         of: find.byType(AppBar),
         matching: find.byType(IconButton),
       );
-      expect(tester.widgetList(appBarIconButtons).length, 2);
+      expect(tester.widgetList(appBarIconButtons).length, 3);
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Trajets: map shortcut + kebab are both visible, full title', (
+    testWidgets('Trajets: adapter, map and kebab are visible, full title', (
       tester,
     ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(384, 824);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
       await _pump(
         tester,
         section: ConsumptionSection.trajets,
         flags: () => _CarbonOnFlags(),
+        locale: const Locale('fr'),
       );
 
+      final title = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Trajets'),
+      );
+      expect(title, findsOneWidget);
       expect(
-        find.descendant(of: find.byType(AppBar), matching: find.text('Trips')),
+        tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
+        isFalse,
+      );
+      expect(
+        find.byKey(const Key('obd2DisconnectedChip')).hitTestable(),
         findsOneWidget,
       );
       // The Trajets map shortcut is a visible primary action in the bar.
@@ -185,9 +217,10 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.byKey(const Key('consumption_overflow_menu')),
+        find.byKey(const Key('consumption_overflow_menu')).hitTestable(),
         findsOneWidget,
       );
+      expect(tester.takeException(), isNull);
     });
   });
 

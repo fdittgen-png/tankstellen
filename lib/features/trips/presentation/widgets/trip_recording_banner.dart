@@ -4,11 +4,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/domain/consumption_unit.dart';
 import '../../../../core/providers/consumption_display_provider.dart';
 import '../../../../core/services/approach_detector.dart';
+import '../../../../core/utils/edge_to_edge.dart';
 import '../../../approach/providers/effective_approach_state_provider.dart';
 import '../../../approach/providers/nearest_station_radar_provider.dart';
 import '../../../profile/providers/effective_fuel_type_provider.dart';
@@ -37,8 +39,8 @@ import 'trip_recording_pip_view.dart';
 /// side-effects (iOS Live Activity sync, the OBD2 fuel-level and odometer
 /// trackers), owns the Picture-in-Picture branch — the reduced tile IS this
 /// widget — reserves a bounded notice lane for pause / GPS-degraded / parked status
-/// without covering controls, and shows the ambient OBD2 status dot on a 24 dp strip when
-/// NO trip is running.
+/// without covering controls. Idle OBD2 connection feedback belongs to the
+/// existing vehicle toolbar, not to an app-wide strip.
 ///
 /// #3959 — the band-coloured efficiency strip it used to draw during a
 /// recording is gone: that signal is the recording form's own
@@ -57,14 +59,18 @@ class TripRecordingBanner extends ConsumerWidget {
     // rebuild the whole app subtree (the record's == is structural).
     // The PiP branch below re-watches the full state: the PiP tile is
     // the ONLY thing on screen there, so selecting buys nothing.
-    final view = ref.watch(tripRecordingProvider.select((s) => (
+    final view = ref.watch(
+      tripRecordingProvider.select(
+        (s) => (
           phase: s.phase,
           live: s.live,
           situation: s.situation,
           band: s.band,
           liveDeltaFraction: s.liveDeltaFraction,
           parkedPromptDue: s.parkedPromptDue,
-        )));
+        ),
+      ),
+    );
     // Re-assembled projection carrying exactly the rendered fields —
     // keeps TripRecordingBannerContent/_semanticsLabel signatures (and
     // behaviour) identical.
@@ -76,7 +82,6 @@ class TripRecordingBanner extends ConsumerWidget {
       liveDeltaFraction: view.liveDeltaFraction,
       parkedPromptDue: view.parkedPromptDue,
     );
-    final obd2 = ref.watch(obd2ConnectionStatusProvider);
 
     // #3170 — arm the iOS Live Activity sync here, where every screen
     // passes through (MaterialApp.builder), so the lock-screen/Dynamic
@@ -181,15 +186,10 @@ class TripRecordingBanner extends ConsumerWidget {
       );
     }
 
-    // #3529 (Epic #3527) — the app-wide link supervisor. Watching it here
-    // keeps the keepAlive provider alive (so the supervisor subscribes to
-    // the proactive link-drop signal) and surfaces the ambient
-    // "reconnecting…" dot ABOVE every screen, decoupled from any live
-    // trip — a drop while idle still recovers. There is no terminal
-    // "tap to retry" state anymore: the supervisor's capped-backoff loop
-    // retries until user stop or engine-off.
-    final reconnectState = ref.watch(obd2ReconnectProvider);
-    final reconnectVisible = reconnectState == Obd2LinkState.reconnecting;
+    // #3529 — keep the single link supervisor alive on every route, even
+    // when no trip is running. Its status is presented by Obd2StatusChip
+    // in the existing vehicle toolbar; never reserve a global idle lane.
+    ref.watch(obd2ReconnectProvider.notifier);
 
     // The global wrapper must never draw over the actual Navigator, its
     // app bars, modal controls or system status bar. Reserve a bounded,
@@ -198,75 +198,86 @@ class TripRecordingBanner extends ConsumerWidget {
     // same Expanded slot across phases so a reconnect cannot remount the
     // navigation subtree. Consume the status-bar inset once (not again
     // inside the nested AppBar).
-    final idleIndicator =
-        !state.isActive && (obd2.hasVisibleIndicator || reconnectVisible);
     final paused = state.phase == TripRecordingPhase.pausedDueToDrop;
-    return SafeArea(
-      top: state.isActive || idleIndicator,
-      bottom: false,
-      left: false,
-      right: false,
-      child: LayoutBuilder(
-        builder: (context, constraints) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (state.isActive)
-              ConstrainedBox(
-                key: const Key('recordingNoticeLane'),
-                // Even at large accessibility text sizes or in landscape,
-                // the route keeps the majority of the available height.
-                // Long notices scroll independently rather than moving
-                // the Stop/Back controls off-screen.
-                constraints: BoxConstraints(
-                  maxHeight: constraints.maxHeight * 0.4,
-                ),
-                child: SafeArea(
-                  top: false,
-                  bottom: false,
-                  child: SingleChildScrollView(
-                    primary: false,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // One notice at a time: an actual recording pause
-                        // wins over the parked prompt and GPS information.
-                        // Keep the GPS widget mounted for its debounce/grace
-                        // state machine; Offstage removes hits and semantics.
-                        Offstage(
-                          offstage: !paused,
-                          child: const Obd2PauseBanner(),
-                        ),
-                        Offstage(
-                          offstage: paused || !state.parkedPromptDue,
-                          child: const ParkedPromptPill(),
-                        ),
-                        Offstage(
-                          offstage: paused || state.parkedPromptDue,
-                          child: GpsDegradedBanner(
-                            allowReset: !paused && !state.parkedPromptDue,
-                          ),
-                        ),
-                      ],
+    final theme = Theme.of(context);
+    // #4678 — the SafeArea is above the Navigator's painted Scaffold. Paint
+    // behind it explicitly, otherwise a transparent gap shows the native
+    // window's black background whenever a recording consumes the inset.
+    final background =
+        theme.appBarTheme.backgroundColor ?? theme.colorScheme.surface;
+    final brightness = ThemeData.estimateBrightnessForColor(background);
+    // AppBar no longer covers the top inset while recording, so its
+    // annotated region cannot determine status-icon contrast there.
+    // Keep the normal transparent bars; only own icon contrast when active.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: state.isActive
+          ? EdgeToEdge.overlayStyle.copyWith(
+              statusBarBrightness: brightness,
+              statusBarIconBrightness: brightness == Brightness.dark
+                  ? Brightness.light
+                  : Brightness.dark,
+            )
+          : EdgeToEdge.overlayStyle,
+      child: ColoredBox(
+        key: const Key('recordingRootBackground'),
+        color: background,
+        child: SafeArea(
+          top: state.isActive,
+          bottom: false,
+          left: false,
+          right: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (state.isActive)
+                  ConstrainedBox(
+                    key: const Key('recordingNoticeLane'),
+                    // Even at large accessibility text sizes or in landscape,
+                    // the route keeps the majority of the available height.
+                    // Long notices scroll independently rather than moving
+                    // the Stop/Back controls off-screen.
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight * 0.4,
                     ),
-                  ),
-                ),
-              )
-            else if (idleIndicator)
-              const SizedBox(
-                height: 24,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Padding(
-                    padding: EdgeInsets.only(right: 8),
-                    child: Obd2StatusDot(),
-                  ),
-                ),
-              )
-            else
-              const SizedBox.shrink(),
-            Expanded(child: child),
-          ],
+                    child: SafeArea(
+                      top: false,
+                      bottom: false,
+                      child: SingleChildScrollView(
+                        primary: false,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // One notice at a time: an actual recording pause
+                            // wins over the parked prompt and GPS information.
+                            // Keep the GPS widget mounted for its debounce/grace
+                            // state machine; Offstage removes hits and semantics.
+                            Offstage(
+                              offstage: !paused,
+                              child: const Obd2PauseBanner(),
+                            ),
+                            Offstage(
+                              offstage: paused || !state.parkedPromptDue,
+                              child: const ParkedPromptPill(),
+                            ),
+                            Offstage(
+                              offstage: paused || state.parkedPromptDue,
+                              child: GpsDegradedBanner(
+                                allowReset: !paused && !state.parkedPromptDue,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox.shrink(),
+                Expanded(child: child),
+              ],
+            ),
+          ),
         ),
       ),
     );
